@@ -41,6 +41,17 @@ export const reviewTerms = {
   composition: "按绝对值对比持仓贡献合计和残差的大小。正负方向请看贡献数值。",
   brinson: "按基准比较投资组合收益的归因框架。本项目当前展示持仓贡献和行业对照。",
   anomaly: "按价格、成交量或相对行业表现识别超出规则阈值的变动。",
+  // 组合分析（#35–#37）新增词条，与组合口径文档同步维护
+  portfolioReturn: "各基金复权区间收益按组合权重相加。现金收益记 0，净值不可用的基金不重新归一。",
+  portfolioWeight: "某只基金占组合总资产的比例。金额模式下按「投入金额 ÷（全部投入 + 现金）」换算。",
+  portfolioCurve: "各基金复权总回报指数按权重加权、首日归一为 1 的曲线。末值减 1 应等于组合区间收益。",
+  portfolioDrawdown: "组合曲线相对区间内历史高点的跌幅，按复权序列计算，与单基金口径一致。",
+  filledDay: "组合曲线上个别基金当日无数据、沿用前一有效值的日期。只影响时间轴对齐，不参与收益计算。",
+  unavailableWeight: "净值拿不到的基金权重合计。这部分收益缺失，不摊入其他基金。",
+  exposure: "把各基金最近一期披露的持仓行业按组合权重汇总，是披露持仓口径，不等于实时持仓。",
+  exposureCoverage: "已归入行业的权重合计。前十大之外的持仓、债券与未披露部分不在其中。",
+  exposureUncovered: "债券、未披露持仓与不可用基金所占的权重，不含显式现金。",
+  disclosureQuarter: "基金披露持仓的报告期。各基金可能不同，逐只标注，不合并成「同期」。",
 } satisfies Record<string, string>;
 
 export type ReviewTerm = keyof typeof reviewTerms;

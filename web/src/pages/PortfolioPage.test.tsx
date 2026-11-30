@@ -28,6 +28,8 @@ describe("组合分析输入", () => {
     vi.spyOn(api, "fund").mockImplementation(async (code) => ({
       code, name: code === "110022" ? "易方达消费行业" : code, type: "股票型",
     }));
+    // 这一组只验输入与校验，分析结果另有测试文件；挂起请求，避免渲染结果区
+    vi.spyOn(api, "portfolio").mockImplementation(() => new Promise(() => {}));
   });
   afterEach(() => vi.restoreAllMocks());
 

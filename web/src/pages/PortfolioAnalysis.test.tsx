@@ -1,0 +1,236 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { api, type PortfolioResponse } from "../core/api";
+
+// echarts 在 jsdom 里没有 canvas，按 monthly-review 的测试做法打桩
+vi.mock("echarts", () => ({
+  init: () => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() }),
+  graphic: {
+    LinearGradient: class {
+      stops: unknown[];
+      constructor(_x0: number, _y0: number, _x1: number, _y1: number, stops: unknown[]) {
+        this.stops = stops;
+      }
+    },
+  },
+}));
+
+const { PortfolioPage } = await import("./PortfolioPage");
+
+const SNAPSHOT: PortfolioResponse = {
+  month: "2026-10",
+  status: "ready",
+  weights: { "110022": 0.4, "003095": 0.4, "519674": 0.2 },
+  total_return: -0.01270163,
+  contributions: [
+    {
+      fund_code: "110022",
+      weight: 0.4,
+      period_return: 0.03984064,
+      contribution: 0.01593626,
+      available: true,
+    },
+    {
+      fund_code: "003095",
+      weight: 0.4,
+      period_return: -0.07159473,
+      contribution: -0.02863789,
+      available: true,
+    },
+    { fund_code: "519674", weight: 0.2, period_return: null, contribution: null, available: false },
+  ],
+  cash_weight: 0,
+  unavailable_weight: 0.2,
+  residual_return: 0,
+  notes: ["组合曲线为标准复权指数加权，首日归一为 1，与组合收益同口径"],
+  errors: ["519674 净值不可用：数据源超时"],
+  meta: { "110022": { source: "akshare.eastmoney", dividend_source: "eastmoney", cached: true } },
+  curve: {
+    points: [
+      { date: "2026-10-08", index: 1.0 },
+      { date: "2026-10-09", index: 1.012 },
+      { date: "2026-10-30", index: 0.98729837 },
+    ],
+    max_drawdown: -0.05,
+    filled_days: ["2026-10-09"],
+    start: "2026-10-08",
+    end: "2026-10-30",
+    unavailable_weight: 0.2,
+    notes: ["以下基金不可用，曲线中该部分按不变处理：519674"],
+  },
+  exposure: {
+    industries: [
+      { industry: "食品饮料", weight: 0.1 },
+      { industry: "医药生物", weight: 0.08 },
+      { industry: "未映射", weight: 0.02 },
+    ],
+    coverage: 0.2,
+    uncovered: 0.8,
+    cash_weight: 0,
+    funds: [
+      {
+        fund_code: "110022",
+        weight: 0.4,
+        quarter: "2026年3季度股票投资明细",
+        coverage: 0.25,
+        available: true,
+      },
+      {
+        fund_code: "003095",
+        weight: 0.4,
+        quarter: "2026年1季度股票投资明细",
+        coverage: 0.25,
+        available: true,
+      },
+      {
+        fund_code: "519674",
+        weight: 0.2,
+        quarter: "",
+        coverage: 0,
+        available: false,
+        note: "净值不可用，权重计入未覆盖部分",
+      },
+    ],
+    notes: ["行业暴露为最近一期披露持仓口径，不等于实时持仓"],
+  },
+};
+
+function fillPortfolio() {
+  fireEvent.click(screen.getByRole("button", { name: "添加基金" }));
+  fireEvent.change(screen.getByLabelText("基金代码 1"), { target: { value: "110022" } });
+  fireEvent.change(screen.getByLabelText(/^期初权重.* 1$/), { target: { value: "40" } });
+  fireEvent.click(screen.getByRole("button", { name: "添加基金" }));
+  fireEvent.change(screen.getByLabelText("基金代码 2"), { target: { value: "003095" } });
+  fireEvent.change(screen.getByLabelText(/^期初权重.* 2$/), { target: { value: "60" } });
+}
+
+describe("组合分析结果区", () => {
+  beforeEach(() => {
+    vi.spyOn(api, "fund").mockImplementation(async (code) => ({ code, name: code }));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("确认后展示组合概览、曲线与行业暴露", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
+    render(<PortfolioPage />);
+    fillPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
+
+    const summary = (await screen.findByRole("heading", { name: "组合概览" })).closest(
+      "section",
+    )!;
+    expect(within(summary).getByText("-1.27%")).toBeVisible();
+    expect(within(summary).getByText("-5.00%")).toBeVisible();
+    expect(within(summary).getByText("20.00%")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "分项贡献" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "行业暴露" })).toBeVisible();
+    expect(screen.getByTestId("portfolio-curve")).toBeInTheDocument();
+    expect(screen.getByTestId("portfolio-exposure-chart")).toBeInTheDocument();
+  });
+
+  it("行业明细逐只标注披露期差异，未映射单列", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
+    render(<PortfolioPage />);
+    fillPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
+
+    const exposure = (await screen.findByRole("heading", { name: "行业暴露" })).closest("section")!;
+    expect(within(exposure).getByText("食品饮料")).toBeVisible();
+    expect(within(exposure).getByText("未映射")).toBeVisible();
+    expect(within(exposure).getByText("2026年3季度股票投资明细")).toBeVisible();
+    expect(within(exposure).getByText("2026年1季度股票投资明细")).toBeVisible();
+  });
+
+  it("不可用基金保留成行并写明原因，不显示为 0", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
+    render(<PortfolioPage />);
+    fillPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
+
+    const contribution = (await screen.findByRole("heading", { name: "分项贡献" })).closest(
+      "section",
+    )!;
+    expect(within(contribution).getByText("519674")).toBeVisible();
+    expect(within(contribution).getByText("净值不可用，未计入")).toBeVisible();
+    expect(within(contribution).getByText(/净值没取到/)).toBeVisible();
+    expect(screen.getByText(/519674 净值不可用：数据源超时/)).toBeVisible();
+  });
+
+  it("术语注解可点击展开并收起", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
+    render(<PortfolioPage />);
+    fillPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
+
+    const triggers = await screen.findAllByRole("button", { name: "查看组合区间收益的解释" });
+    const trigger = triggers[0];
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(trigger).toHaveAccessibleDescription(/现金收益记 0，净值不可用的基金不重新归一/);
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).not.toHaveAccessibleDescription(/现金收益记 0/);
+  });
+
+  it("全部基金不可用时按失败展示，而不是收益为 0", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue({
+      ...SNAPSHOT,
+      status: "empty",
+      total_return: 0,
+      unavailable_weight: 1,
+      contributions: [
+        { fund_code: "110022", weight: 1, period_return: null, contribution: null, available: false },
+      ],
+      curve: null,
+      exposure: null,
+    });
+    render(<PortfolioPage />);
+    fillPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(/这不等于「本月收益为 0」/)).toBeVisible();
+    expect(screen.getByText(/本次没有组合曲线/)).toBeVisible();
+    expect(screen.getByText(/本次没有行业暴露/)).toBeVisible();
+  });
+
+  it("分析请求失败给出原因与重试入口", async () => {
+    const spy = vi.spyOn(api, "portfolio").mockRejectedValue(new Error("无法连接后端服务"));
+    render(<PortfolioPage />);
+    fillPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(/无法连接后端服务/)).toBeVisible();
+    spy.mockResolvedValue(SNAPSHOT);
+    fireEvent.click(within(alert).getByRole("button", { name: "重试" }));
+    expect(await screen.findByRole("heading", { name: "组合概览" })).toBeVisible();
+  });
+
+  it("导出按钮把同一份快照交给后端渲染", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
+    const report = vi.spyOn(api, "portfolioReport").mockResolvedValue("<!DOCTYPE html>");
+    render(<PortfolioPage />);
+    fillPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "导出 PDF" }));
+    await waitFor(() => expect(report).toHaveBeenCalledWith(SNAPSHOT));
+  });
+
+  it("录入 → 分析可以用键盘完成（原生表单提交）", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
+    const { container } = render(<PortfolioPage />);
+    fillPortfolio();
+
+    const form = container.querySelector("form")!;
+    const submit = screen.getByRole("button", { name: "确认组合配置" });
+    expect(submit).toHaveAttribute("type", "submit");
+    // 焦点在表单内按下回车等价于提交，不依赖鼠标事件
+    fireEvent.submit(form);
+
+    expect(await screen.findByRole("heading", { name: "组合概览" })).toBeVisible();
+  });
+});
