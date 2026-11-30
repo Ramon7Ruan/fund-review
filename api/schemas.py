@@ -91,6 +91,9 @@ class PortfolioResponse(BaseModel):
     notes: list[str] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
     meta: dict[str, Any] = Field(default_factory=dict)
+    # 只有 include 里显式请求时才返回；未请求保持 null，前端据此区分「没要」与「算不出来」
+    curve: dict[str, Any] | None = None
+    exposure: dict[str, Any] | None = None
 
 
 class PluginResultPayload(BaseModel):
