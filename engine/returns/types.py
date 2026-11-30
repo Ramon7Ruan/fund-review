@@ -50,6 +50,32 @@ class PortfolioContribution:
 
 
 @dataclass(frozen=True)
+class CurvePoint:
+    """组合曲线上的一天。index 为该日的组合复权指数，首日锚定为 1。"""
+
+    date: str
+    index: float
+
+
+@dataclass(frozen=True)
+class PortfolioCurve:
+    """组合复权曲线（契约 4.9）。
+
+    对账：points[-1].index − 1 = PortfolioReturn.total_return，容差 1e-8。
+    filled_days 是被前值填充过的日期，只用于时间轴对齐，不参与收益计算。
+    """
+
+    month: str = ""
+    points: tuple[CurvePoint, ...] = ()
+    max_drawdown: float = 0.0
+    filled_days: tuple[str, ...] = ()
+    start: str = ""
+    end: str = ""
+    unavailable_weight: float = 0.0
+    notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class PortfolioReturn:
     """组合收益结果。
 

@@ -15,6 +15,22 @@ from engine.returns.types import (
     ReturnSummary,
 )
 
+# 共同窗口内连续缺失达到该天数，该基金按不可用处理（契约 4.9）。
+# 偶发一天缺数据（停牌、数据源漏一条）可以前值填充，连缺三天再撑就是假装有净值。
+MAX_GAP_TRADING_DAYS = 3
+
+
+def longest_missing_run(dates: set[str], calendar: Sequence[str]) -> int:
+    """该基金在共同日历上最长连续缺日的天数。停牌越久，前值填充越不可信。"""
+    longest = run = 0
+    for day in calendar:
+        if day in dates:
+            run = 0
+            continue
+        run += 1
+        longest = max(longest, run)
+    return longest
+
 
 def compute_interval_return(points: Sequence[NavPoint]) -> ReturnSummary:
     """计算区间收益与最大回撤。
@@ -81,6 +97,10 @@ def _common_bounds(
 
     共同首日 = 各基金首日的最大值；共同末日 = 各基金末日的最小值。
     只有同时拥有这两个日期的基金才参与组合收益计算。
+
+    停牌降级：共同窗口内连续缺失达到 ``MAX_GAP_TRADING_DAYS`` 个交易日的基金，
+    按不可用处理。这条规则同时约束组合收益与组合曲线——曲线靠前值填充撑过停牌期，
+    若只有曲线降级、收益仍照算，``I_last − 1 = total_return`` 必然对不上。
     """
     date_sets: dict[str, set[str]] = {}
     for code, rows in index_map.items():
@@ -95,7 +115,18 @@ def _common_bounds(
     if start > end:
         return None, None, set()
 
-    available = {code for code, dates in date_sets.items() if start in dates and end in dates}
+    candidates = {code for code, dates in date_sets.items() if start in dates and end in dates}
+    if not candidates:
+        return start, end, set()
+
+    calendar = sorted(
+        {day for code in candidates for day in date_sets[code] if start <= day <= end}
+    )
+    available = {
+        code
+        for code in candidates
+        if longest_missing_run(date_sets[code], calendar) < MAX_GAP_TRADING_DAYS
+    }
     return start, end, available
 
 
@@ -137,7 +168,7 @@ def compute_portfolio_return(
 
     for code, weight in sorted(weights.items()):
         if code not in available or start is None or end is None:
-            notes.append(f"{code} 缺少共同首末交易日，收益不可用")
+            notes.append(f"{code} 缺少共同首末交易日或停牌过久，收益不可用")
             unavailable_weight += weight
             contributions.append(
                 PortfolioContribution(
