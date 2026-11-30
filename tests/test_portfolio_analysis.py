@@ -60,6 +60,8 @@ def test_curve_matches_total_return(client: TestClient) -> None:
     assert len(curve["points"]) == 2
     assert curve["points"][0]["index"] == pytest.approx(1.0)
     assert curve["points"][-1]["index"] - 1 == pytest.approx(body["total_return"], abs=1e-8)
+    # 曲线自己算出来的末值也一并返回，页面不必再从 points[-1] 反推
+    assert curve["total_return"] == pytest.approx(body["total_return"], abs=1e-9)
     assert curve["max_drawdown"] == pytest.approx(0.0)
     assert curve["filled_days"] == []
 
@@ -106,6 +108,23 @@ def test_exposure_marks_unavailable_fund() -> None:
     # 只有 110022 的 50% × 10% 进覆盖，剩下 95% 是未覆盖
     assert exposure["coverage"] == pytest.approx(0.05)
     assert exposure["uncovered"] == pytest.approx(0.95)
+
+
+def test_exposure_reports_unmapped_weight(client: TestClient) -> None:
+    """验收：行业权重之和不超过组合股票权重，差额可解释。
+
+    接口要给出 unmapped_weight，页面/报告才能把「落到行业上的权重」算出来；
+    假服务披露的食品饮料有行业映射，所以未映射为 0。
+    """
+    exposure = review(client, ["returns", "exposure"])["exposure"]
+
+    assert exposure["unmapped_weight"] == pytest.approx(0.0)
+    mapped = exposure["coverage"] - exposure["unmapped_weight"]
+    stock_weight = 1 - exposure["cash_weight"]
+    assert mapped <= stock_weight + 1e-9
+    assert mapped + exposure["unmapped_weight"] + exposure["uncovered"] == pytest.approx(
+        stock_weight
+    )
 
 
 def test_unknown_include_is_rejected(client: TestClient) -> None:
@@ -164,6 +183,17 @@ def test_portfolio_report_lists_unavailable_fund() -> None:
     assert "净值不可用，未计入" in body
     assert "不可用基金权重" in body
     assert "003095" in body
+
+
+def test_portfolio_report_reconciles_exposure_gap(client: TestClient) -> None:
+    """报告的行业暴露也要把「≤ 股票权重」这一步写出来，与页面同一句口径。"""
+    snapshot = review(client, ["returns", "curve", "exposure"])
+    body = client.post("/api/portfolio/report", json=snapshot).text
+
+    assert "落到行业上的权重" in body
+    assert "组合股票权重" in body
+    assert "= 未映射" in body
+    assert "未覆盖" in body
 
 
 def test_portfolio_report_without_curve_says_so(client: TestClient) -> None:

@@ -119,6 +119,9 @@ def compute_portfolio_exposure(
 
     coverage = round(sum(industries.values()), 8)
     uncovered = round(total_weight - coverage, 8)
+    # 「未映射」已含在 coverage 里；单列出来，页面才能把
+    # 「落到行业上的权重 ≤ 组合股票权重」这一步对账讲清楚
+    unmapped_weight = round(industries.get(UNMAPPED_INDUSTRY, 0.0), 8)
 
     if UNMAPPED_INDUSTRY in industries:
         notes.append(f"「{UNMAPPED_INDUSTRY}」组为行业映射缺失的持仓，单列不猜行业")
@@ -138,6 +141,7 @@ def compute_portfolio_exposure(
         industries=ordered,
         coverage=coverage,
         uncovered=uncovered,
+        unmapped_weight=unmapped_weight,
         funds=tuple(funds),
         cash_weight=round(cash, 8),
         notes=tuple(notes),

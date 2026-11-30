@@ -68,9 +68,50 @@ function Card({
   );
 }
 
+/**
+ * 「组合口径 + 逐只权重」标签条（#35 要求前端标注组合口径与各基金权重）。
+ *
+ * 放在曲线卡片里而不是只留在上方的确认卡：结果区可能被单独截图或打印，
+ * 权重离开配置区就跟曲线对不上了。不可用基金用琥珀色标出，避免被当成正常权重。
+ */
+function WeightStrip({ data }: { data: PortfolioResponse }) {
+  const unavailable = new Set(
+    data.contributions.filter((item) => !item.available).map((item) => item.fund_code),
+  );
+  return (
+    <ul
+      aria-label="组合口径与各基金权重"
+      className="flex flex-wrap items-center gap-1.5 text-xs"
+    >
+      <li className="rounded-sm bg-ink-900 px-1.5 py-0.5 font-medium text-white">组合口径</li>
+      {Object.entries(data.weights).map(([code, weight]) => {
+        const marked = unavailable.has(code);
+        return (
+          <li
+            key={code}
+            className={`rounded-sm border px-1.5 py-0.5 font-mono tabular-nums ${
+              marked
+                ? "border-amber-200 bg-amber-50 text-amber-800"
+                : "border-ink-100 bg-white text-ink-700"
+            }`}
+            title={marked ? `${code} 净值不可用，曲线中按不变处理` : undefined}
+          >
+            {code} <span className="font-sans">{pct(weight)}</span>
+            {marked && <span className="ml-1 font-sans">不可用</span>}
+          </li>
+        );
+      })}
+      {data.cash_weight > 0 && (
+        <li className="rounded-sm border border-ink-100 bg-white px-1.5 py-0.5 text-ink-500">
+          现金 <span className="tabular-nums">{pct(data.cash_weight)}</span>
+        </li>
+      )}
+    </ul>
+  );
+}
+
 /** 逐只基金的净值来源，折叠在侧栏里，需要时再展开。 */
-function SourceList({ data }: { data: PortfolioResponse }) {
-  const rows = Object.entries(data.weights).map(([code]) => {
+function SourceList({ data }: { data: PortfolioResponse }) {  const rows = Object.entries(data.weights).map(([code]) => {
     const meta = (data.meta[code] ?? {}) as Record<string, unknown>;
     const parts = [
       meta.source ? `净值 ${String(meta.source)}` : "净值来源未提供",
@@ -164,7 +205,7 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
                   label="曲线末值指数"
                   term="portfolioCurve"
                   value={num(curve.points.at(-1)?.index)}
-                  hint={`末值 − 1 = ${pct((curve.points.at(-1)?.index ?? 1) - 1, 2, true)}，与区间收益一致`}
+                  hint={`末值 − 1 = ${pct(curve.total_return, 2, true)}，与区间收益一致`}
                 />
               )}
             </dl>
@@ -178,13 +219,16 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
             labelledBy="portfolio-curve-heading"
             description="上格为组合复权指数（首日 = 1），下格为相对区间高点的回撤。用复权序列，分红月不会出现假跌。"
           >
+            <WeightStrip data={data} />
             {curve ? (
               <>
                 <CurvePanel curve={curve} />
                 <ul className="space-y-1 text-xs leading-relaxed text-ink-500">
                   <li>
                     <TermNote term="portfolioCurve">组合曲线</TermNote>
-                    {" "}末值 {num(curve.points.at(-1)?.index)}，减 1 后等于组合区间收益 {pct(data.total_return, 2, true)}。
+                    {" "}末值 {num(curve.points.at(-1)?.index)}，减 1 后为{" "}
+                    {pct(curve.total_return, 2, true)}，与组合区间收益{" "}
+                    {pct(data.total_return, 2, true)} 同源。
                   </li>
                   {curve.filled_days.length > 0 && (
                     <li>

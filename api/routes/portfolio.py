@@ -57,6 +57,8 @@ def _fetch_holdings_one(
 def _curve_payload(curve: Any) -> dict[str, Any]:
     return {
         "points": [{"date": point.date, "index": point.index} for point in curve.points],
+        # 曲线自己算出来的末值减一，页面与报告直接引用，不必再从 points[-1] 反推
+        "total_return": curve.total_return,
         "max_drawdown": curve.max_drawdown,
         "filled_days": list(curve.filled_days),
         "start": curve.start,
@@ -73,6 +75,8 @@ def _exposure_payload(exposure: Any) -> dict[str, Any]:
         ],
         "coverage": exposure.coverage,
         "uncovered": exposure.uncovered,
+        # 「未映射」已含在 coverage 内，单独给出便于页面与报告说明差额构成
+        "unmapped_weight": exposure.unmapped_weight,
         "cash_weight": exposure.cash_weight,
         "funds": [
             {

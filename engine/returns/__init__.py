@@ -4,7 +4,6 @@
 """
 
 from engine.returns.core import (
-    MAX_GAP_TRADING_DAYS,
     compute_interval_return,
     compute_portfolio_return,
     compute_segmented_portfolio_return,
@@ -21,7 +20,6 @@ from engine.returns.types import (
 )
 
 __all__ = [
-    "MAX_GAP_TRADING_DAYS",
     "NavPoint",
     "ReturnSummary",
     "CurvePoint",

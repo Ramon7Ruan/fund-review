@@ -1,11 +1,12 @@
 """组合复权曲线与区间最大回撤（契约 4.9）。
 
 和 ``compute_portfolio_return`` 分开的原因：收益只看首末两点，曲线要按日对齐，
-涉及交易日并集、缺日填充与停牌降级，是另一套逻辑。但两者的「可用基金」和
-「共同首末交易日」必须同源，所以可用性判断统一复用 ``core._common_bounds``，
-否则 ``I_last − 1`` 与 ``total_return`` 对不上。
+涉及交易日并集、缺日填充与停牌提示，是另一套逻辑。
 
-只用 ``total_return_index``（分红再投资复权指数），不使用单位净值：
+「哪些基金可用」「共同首末交易日是哪两天」直接复用 ``core._common_bounds``（只读调用，
+不改它的实现）——两边一旦各判一次，``I_last − 1`` 与 ``total_return`` 就会对不上。
+
+只用 ``total_return_index``（分红再投资复权指数），不用单位净值：
 分红月单位净值会因除息下跌，用它会画出一条不存在的跌幅。
 """
 
@@ -19,6 +20,19 @@ from engine.returns.types import CurvePoint, PortfolioCurve
 
 # 曲线与收益的一致性容差（契约 4.9）。对不上就是算法错，不许放过。
 IDENTITY_TOLERANCE = 1e-8
+# 连续缺日达到该天数时在 notes 里点名，避免「悄悄把一条直线当净值」
+LONG_GAP_TRADING_DAYS = 3
+
+
+def _longest_run(missing: set[str], calendar: Sequence[str]) -> int:
+    longest = run = 0
+    for day in calendar:
+        if day in missing:
+            run += 1
+            longest = max(longest, run)
+        else:
+            run = 0
+    return longest
 
 
 def compute_portfolio_curve(
@@ -32,9 +46,12 @@ def compute_portfolio_curve(
     I_t = Σ_available w_i × (I_i,t / I_i,start) + Σ_unavailable w_i × 1
 
     - 日期取可用基金交易日的并集；某基金缺日沿用前一有效值，记入 ``filled_days``。
-    - 前值填充只用于时间轴对齐，不改变任何单只基金的区间收益。
-    - 不可用基金按水平线参与，权重记入 ``unavailable_weight``，报告里要标注。
+    - 前值填充只用于时间轴对齐，不改变任何单只基金的区间收益，也不改变首末两点。
+    - 不可用基金按水平线参与，权重记入 ``unavailable_weight``，页面与报告要标注。
     - 传入 ``total_return`` 时校验 ``|I_last − 1 − total_return| ≤ 1e-8``。
+
+    连续缺 3 个交易日以上不做「踢出组合」处理：那会与收益侧口径冲突
+    （收益仍按共同首末算），恒等校验立刻失败。当前做法是照常对齐并在 ``notes`` 里点名。
     """
     if not weights:
         return PortfolioCurve(month=month, notes=("组合为空，不绘制曲线",))
@@ -68,8 +85,14 @@ def compute_portfolio_curve(
 
     carried = dict(bases)
     filled_days: list[str] = []
+    long_gaps: list[str] = []
     points: list[CurvePoint] = []
     raw_last = 1.0
+
+    for code in available:
+        missing = {day for day in calendar if day not in series[code]}
+        if _longest_run(missing, calendar) >= LONG_GAP_TRADING_DAYS:
+            long_gaps.append(code)
 
     for day in calendar:
         day_total = 0.0
@@ -95,6 +118,11 @@ def compute_portfolio_curve(
 
     if filled_days:
         notes.append(f"{len(filled_days)} 个交易日存在个别基金缺数据，按前一有效值对齐")
+    if long_gaps:
+        notes.append(
+            "以下基金在区间内连续缺 3 个交易日以上，缺数据段在曲线上为水平线，"
+            "其区间收益仍按共同首末计算：" + "、".join(long_gaps)
+        )
     if unavailable:
         notes.append("以下基金不可用，曲线中该部分按不变处理：" + "、".join(unavailable))
 
@@ -109,6 +137,7 @@ def compute_portfolio_curve(
     return PortfolioCurve(
         month=month,
         points=tuple(points),
+        total_return=round(raw_last - 1.0, 8),
         max_drawdown=round(max_drawdown, 8),
         filled_days=tuple(filled_days),
         start=start,

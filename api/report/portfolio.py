@@ -274,7 +274,10 @@ def _exposure_section(exposure: dict[str, Any]) -> str:
     funds = _list(exposure.get("funds"))
     coverage = _float(exposure.get("coverage")) or 0.0
     uncovered = _float(exposure.get("uncovered")) or 0.0
+    unmapped = _float(exposure.get("unmapped_weight")) or 0.0
     cash_weight = _float(exposure.get("cash_weight")) or 0.0
+    stock_weight = 1.0 - cash_weight
+    mapped = max(coverage - unmapped, 0.0)
 
     cards = "".join(
         [
@@ -284,6 +287,12 @@ def _exposure_section(exposure: dict[str, Any]) -> str:
         ]
     )
     body = f'<div class="metrics">{cards}</div>'
+    body += (
+        f'<p class="note">落到行业上的权重 {_pct(mapped, signed=False)} ≤ 组合股票权重 '
+        f"{_pct(stock_weight, signed=False)}（1 − 现金）；差额 "
+        f"{_pct(stock_weight - mapped, signed=False)} = 未映射 {_pct(unmapped, signed=False)}"
+        f" + 未覆盖 {_pct(uncovered, signed=False)}。</p>"
+    )
     body += (
         '<p class="note">行业暴露 = Σ(基金权重 × 该基金披露行业权重)，取最近一期披露持仓，'
         "不做月内价格漂移；「未映射」单列，不猜行业。"

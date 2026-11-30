@@ -42,11 +42,16 @@ class PortfolioExposure:
 
     恒等式：coverage + uncovered = 1 − cash_weight。
     显式现金只出现在 cash_weight，不重复计入 uncovered。
+
+    unmapped_weight 是「未映射」组的权重，**已经算在 coverage 里**，单列出来是为了
+    让「行业权重和 ≤ 组合股票权重」这句验收能一眼对上：
+    coverage − unmapped_weight 才是真正落到行业上的权重。
     """
 
     industries: tuple[IndustryWeight, ...] = ()
     coverage: float = 0.0
     uncovered: float = 0.0
+    unmapped_weight: float = 0.0
     funds: tuple[FundExposure, ...] = ()
     cash_weight: float = 0.0
     notes: tuple[str, ...] = field(default_factory=tuple)

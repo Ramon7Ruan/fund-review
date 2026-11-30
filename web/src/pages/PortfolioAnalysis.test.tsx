@@ -52,6 +52,7 @@ const SNAPSHOT: PortfolioResponse = {
       { date: "2026-10-09", index: 1.012 },
       { date: "2026-10-30", index: 0.98729837 },
     ],
+    total_return: -0.01270163,
     max_drawdown: -0.05,
     filled_days: ["2026-10-09"],
     start: "2026-10-08",
@@ -67,6 +68,7 @@ const SNAPSHOT: PortfolioResponse = {
     ],
     coverage: 0.2,
     uncovered: 0.8,
+    unmapped_weight: 0.02,
     cash_weight: 0,
     funds: [
       {
@@ -140,6 +142,41 @@ describe("组合分析结果区", () => {
     expect(within(exposure).getByText("未映射")).toBeVisible();
     expect(within(exposure).getByText("2026年3季度股票投资明细")).toBeVisible();
     expect(within(exposure).getByText("2026年1季度股票投资明细")).toBeVisible();
+  });
+
+  it("净值与回撤卡片标出组合口径与逐只权重", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
+    render(<PortfolioPage />);
+    fillPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
+
+    const strip = await screen.findByRole("list", { name: "组合口径与各基金权重" });
+    const chips = within(strip)
+      .getAllByRole("listitem")
+      .map((item) => (item.textContent ?? "").replace(/\s+/g, " ").trim());
+    expect(chips).toContain("组合口径");
+    expect(chips).toContain("110022 40.00%");
+    expect(chips).toContain("003095 40.00%");
+    // 不可用基金不能混在正常权重里，必须带标记
+    expect(chips.some((text) => /^519674 20\.00% ?不可用$/.test(text))).toBe(true);
+  });
+
+  it("行业暴露把行业权重与股票权重的差额摊开讲清楚", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
+    render(<PortfolioPage />);
+    fillPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
+
+    const exposure = (await screen.findByRole("heading", { name: "行业暴露" })).closest(
+      "section",
+    )!;
+    // 覆盖 20%、未映射 2% → 落到行业 18%，股票权重 100%，差额 82% = 未映射 2% + 未覆盖 80%
+    const reconcile = within(exposure).getByTestId("exposure-reconcile");
+    expect(reconcile).toHaveTextContent(/落到行业上的权重\s*18\.00%/);
+    expect(reconcile).toHaveTextContent(/组合股票权重\s*100\.00%/);
+    expect(reconcile).toHaveTextContent(/差额\s*82\.00%/);
+    expect(reconcile).toHaveTextContent(/未映射\s*2\.00%/);
+    expect(reconcile).toHaveTextContent(/未覆盖\s*80\.00%/);
   });
 
   it("不可用基金保留成行并写明原因，不显示为 0", async () => {
@@ -218,6 +255,23 @@ describe("组合分析结果区", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "导出 PDF" }));
     await waitFor(() => expect(report).toHaveBeenCalledWith(SNAPSHOT));
+  });
+
+  it("窄屏下每张表都在自己的滚动容器里，不把页面撑宽", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
+    const { container } = render(<PortfolioPage />);
+    fillPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
+    await screen.findByRole("heading", { name: "组合概览" });
+
+    const tables = screen.getAllByRole("table");
+    expect(tables.length).toBeGreaterThanOrEqual(3);
+    // min-w-[..] 只在 overflow-x-auto 里才安全：表格自己滚，页面不滚
+    for (const table of tables) {
+      expect(table.parentElement?.className).toContain("overflow-x-auto");
+    }
+    // 双栏只在 lg 断点生效，窄屏退回单列（minmax(0,…) 防止内容把栅格撑开）
+    expect(container.innerHTML).toContain("lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]");
   });
 
   it("录入 → 分析可以用键盘完成（原生表单提交）", async () => {

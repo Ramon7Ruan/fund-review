@@ -61,12 +61,13 @@ class CurvePoint:
 class PortfolioCurve:
     """组合复权曲线（契约 4.9）。
 
-    对账：points[-1].index − 1 = PortfolioReturn.total_return，容差 1e-8。
+    对账：points[-1].index − 1 = total_return = PortfolioReturn.total_return，容差 1e-8。
     filled_days 是被前值填充过的日期，只用于时间轴对齐，不参与收益计算。
     """
 
     month: str = ""
     points: tuple[CurvePoint, ...] = ()
+    total_return: float = 0.0
     max_drawdown: float = 0.0
     filled_days: tuple[str, ...] = ()
     start: str = ""

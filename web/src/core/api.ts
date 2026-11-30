@@ -114,6 +114,8 @@ export interface PortfolioCurvePoint {
 /** 组合复权曲线（契约 4.9）：末值 − 1 必须等于 total_return。 */
 export interface PortfolioCurve {
   points: PortfolioCurvePoint[];
+  /** 曲线末值减一，由后端按同一口径算出，前端不再从 points[-1] 反推。 */
+  total_return: number;
   max_drawdown: number;
   filled_days: string[];
   start: string;
@@ -141,6 +143,8 @@ export interface PortfolioExposure {
   industries: IndustryWeight[];
   coverage: number;
   uncovered: number;
+  /** 「未映射」组权重，已含在 coverage 内；coverage − unmapped_weight 才是落到行业上的权重。 */
+  unmapped_weight: number;
   cash_weight: number;
   funds: ExposureFund[];
   notes: string[];

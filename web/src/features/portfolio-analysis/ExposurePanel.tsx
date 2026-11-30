@@ -101,6 +101,9 @@ function ExposureChart({ exposure }: { exposure: PortfolioExposure }) {
 }
 
 export function ExposurePanel({ exposure }: { exposure: PortfolioExposure }) {
+  const stockWeight = 1 - exposure.cash_weight;
+  const mapped = Math.max(exposure.coverage - exposure.unmapped_weight, 0);
+
   return (
     <div className="space-y-4">
       <dl className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
@@ -122,8 +125,25 @@ export function ExposurePanel({ exposure }: { exposure: PortfolioExposure }) {
         </div>
       </dl>
 
+      {/* 验收点：行业权重之和不超过组合股票权重，差额可解释。把三项差额直接摊开。 */}
+      <div
+        data-testid="exposure-reconcile"
+        className="space-y-1 rounded-lg bg-ink-100/60 p-3 text-xs leading-relaxed text-ink-700"
+      >
+        <p>
+          落到行业上的权重 <b className="tabular-nums">{pct(mapped)}</b> ≤ 组合股票权重{" "}
+          <b className="tabular-nums">{pct(stockWeight)}</b>（1 − 现金）。
+        </p>
+        <p className="text-ink-500">
+          差额 <span className="tabular-nums">{pct(stockWeight - mapped)}</span> = 未映射{" "}
+          <span className="tabular-nums">{pct(exposure.unmapped_weight)}</span> + 未覆盖{" "}
+          <span className="tabular-nums">{pct(exposure.uncovered)}</span>；
+          前十大之外、债券与现金仓位都落在「未覆盖」，不做二次归一。
+        </p>
+      </div>
+
       <p className="text-xs leading-relaxed text-ink-500">
-        覆盖 + 未覆盖 = {pct(1 - exposure.cash_weight)}（1 − 现金权重）。
+        覆盖 + 未覆盖 = {pct(stockWeight)}（1 − 现金权重）。
         <span className="ml-1 align-middle">
           <TermNote term="exposure">行业暴露是什么</TermNote>
         </span>

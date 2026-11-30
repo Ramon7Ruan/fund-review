@@ -107,27 +107,35 @@ def test_single_day_gap_is_filled_and_reported() -> None:
     assert curve.points[1].index == pytest.approx(1.01)
 
 
-def test_long_suspension_degrades_fund() -> None:
-    """连缺 3 个交易日不再用前值硬撑，该基金按不可用处理，权重进 unavailable_weight。"""
+def test_long_suspension_stays_in_curve_and_is_reported() -> None:
+    """连缺 3 个交易日不把基金踢出组合，只在 notes 里点名。
+
+    踢出会与收益侧口径打架：``compute_portfolio_return`` 仍按共同首末给该基金算收益，
+    曲线若把它当不可用（按 1 计算），``I_last − 1`` 与 ``total_return`` 立刻对不上。
+    因此做法是照常前值对齐（缺数据段画成水平线）+ 明确提示。
+    """
     calendar = ["2026-10-08", "2026-10-09", "2026-10-12", "2026-10-13", "2026-10-14"]
     full = [{"date": day, "total_return_index": 1.0 + 0.01 * i} for i, day in enumerate(calendar)]
-    suspended = [{"date": "2026-10-08", "total_return_index": 1.0}] + [
-        {"date": "2026-10-14", "total_return_index": 1.5}
+    suspended = [
+        {"date": "2026-10-08", "total_return_index": 1.0},
+        {"date": "2026-10-14", "total_return_index": 1.5},
     ]
 
     rows = {"000001": full, "000002": suspended}
-    result = compute_portfolio_return({"000001": 0.5, "000002": 0.5}, rows, "2026-10")
-    curve = compute_portfolio_curve(
-        {"000001": 0.5, "000002": 0.5}, rows, "2026-10", total_return=result.total_return
-    )
+    weights = {"000001": 0.5, "000002": 0.5}
+    result = compute_portfolio_return(weights, rows, "2026-10")
+    curve = compute_portfolio_curve(weights, rows, "2026-10", total_return=result.total_return)
 
-    assert result.weights == {"000001": 0.5, "000002": 0.5}
-    assert result.unavailable_weight == pytest.approx(0.5)
-    assert result.total_return == pytest.approx(
-        0.5 * (full[-1]["total_return_index"] - 1), abs=1e-9
-    )
-    assert curve.unavailable_weight == pytest.approx(0.5)
-    assert curve.filled_days == ()
+    # 首末都有，所以两只都可用；收益侧不会因中间停牌打折
+    assert result.unavailable_weight == 0
+    assert result.total_return == pytest.approx(0.5 * 0.04 + 0.5 * 0.5, abs=1e-9)
+
+    # 曲线同样不把 000002 当不可用
+    assert curve.unavailable_weight == 0
+    assert curve.filled_days == ("2026-10-09", "2026-10-12", "2026-10-13")
+    # 停牌的三个交易日 000002 沿用 1.0：0.5×1.02 + 0.5×1.0
+    assert curve.points[2].index == pytest.approx(1.01)
+    assert any("000002" in note and "连续缺" in note for note in curve.notes)
     assert curve.points[-1].index - 1 == pytest.approx(result.total_return, abs=1e-8)
 
 

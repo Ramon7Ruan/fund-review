@@ -58,6 +58,22 @@ def test_industry_sum_equals_coverage_and_stays_below_equity_weight() -> None:
     assert exposure.uncovered > 0
 
 
+def test_reconciles_industry_sum_against_equity_weight() -> None:
+    """验收：行业权重之和不超过组合股票权重，差额可解释。
+
+    差额 = 未映射 + 未覆盖，两项都能在输出里查到，不是一句「差 30%」了事。
+    """
+    exposure = compute_portfolio_exposure({"110022": 0.6, "003095": 0.4}, HOLDINGS, cash_weight=0.0)
+    equity_weight = 1.0 - exposure.cash_weight
+    mapped = exposure.coverage - exposure.unmapped_weight
+
+    assert exposure.unmapped_weight == pytest.approx(weights_of(exposure)["未映射"])
+    assert mapped <= equity_weight + 1e-9
+    assert mapped + exposure.unmapped_weight + exposure.uncovered == pytest.approx(equity_weight)
+    # 落到行业上的权重必须是正数，否则「未映射 + 未覆盖」就把股票仓位全解释掉了
+    assert mapped > 0
+
+
 def test_unmapped_industry_is_listed_separately() -> None:
     exposure = compute_portfolio_exposure({"110022": 0.5, "003095": 0.5}, HOLDINGS)
 
