@@ -107,6 +107,32 @@ export interface PortfolioCurve {
   notes: string[];
 }
 
+export interface IndustryWeight {
+  industry: string;
+  weight: number;
+}
+
+export interface ExposureFund {
+  fund_code: string;
+  weight: number;
+  quarter: string;
+  coverage: number;
+  available: boolean;
+  note?: string;
+}
+
+/** 组合行业暴露（契约 4.8）：coverage + uncovered = 1 − cash_weight。 */
+export interface PortfolioExposure {
+  industries: IndustryWeight[];
+  coverage: number;
+  uncovered: number;
+  /** 「未映射」组权重，已含在 coverage 内；coverage − unmapped_weight 才是落到行业上的权重。 */
+  unmapped_weight: number;
+  cash_weight: number;
+  funds: ExposureFund[];
+  notes: string[];
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
