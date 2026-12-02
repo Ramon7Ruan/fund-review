@@ -129,7 +129,10 @@ def compute_portfolio_return(
         raise ValueError("权重不能为负")
 
     cash_weight = max(0.0, 1.0 - total_weight)
-    start, end, available = _common_bounds(index_map)
+    # 只用组合内的基金求共同首末：index_map 若混入组合外代码（复用同一份行情表时
+    # 常见），会把区间拖窄，甚至让所有基金都判不可用。与 compute_portfolio_curve 保持一致。
+    scoped = {code: index_map[code] for code in weights if code in index_map}
+    start, end, available = _common_bounds(scoped)
     contributions: list[PortfolioContribution] = []
     notes: list[str] = []
     total_return = 0.0

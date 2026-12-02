@@ -53,7 +53,11 @@ class PortfolioRequest(BaseModel):
             total = sum(self.weights.values())
             if total > 1 + 1e-6:
                 raise ValueError(f"组合权重和 {total:.4f} 超过 1")
-            return dict(self.weights), max(0.0, 1.0 - total)
+            if total > 1.0:
+                # 容差内的浮点溢出：按比例归一到 100%。否则曲线会把超额当已投入，
+                # 末值比组合收益多出 (Σw − 1)，恒等校验必挂。
+                return {code: weight / total for code, weight in self.weights.items()}, 0.0
+            return dict(self.weights), 1.0 - total
 
         if self.cash < 0:
             raise ValueError("现金不能为负")

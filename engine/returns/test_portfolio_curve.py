@@ -208,3 +208,22 @@ def test_identity_still_rejects_real_mismatch() -> None:
 
     with pytest.raises(ValueError, match="组合曲线末值与组合收益不一致"):
         compute_portfolio_curve(weights, index, "2026-10", total_return=result.total_return + 1e-4)
+
+
+def test_bounds_ignore_funds_outside_weights() -> None:
+    """index_map 混入组合外基金时，收益与曲线都以组合内基金求共同首末。"""
+    weights = {"110022": 0.6, "003095": 0.4}
+    index = dict(index_map())
+    index["999999"] = [
+        {"date": "2026-10-15", "total_return_index": 1.0},
+        {"date": "2026-10-22", "total_return_index": 1.02},
+    ]
+
+    result = compute_portfolio_return(weights, index, "2026-10")
+    curve = compute_portfolio_curve(weights, index, "2026-10", total_return=result.total_return)
+
+    assert result.status == "ready"
+    assert curve.start == "2026-10-08"
+    assert curve.end == "2026-10-30"
+    gap = abs((curve.points[-1].index - 1) - result.total_return)
+    assert gap <= identity_tolerance(len(weights))

@@ -192,7 +192,10 @@ def test_portfolio_weight_tolerance_never_produces_negative_cash(client: TestCli
         json={"month": "2026-10", "weights": {"110022": 1.0000005}},
     )
     assert response.status_code == 200
-    assert response.json()["cash_weight"] == 0.0
+    body = response.json()
+    assert body["cash_weight"] == 0.0
+    # 容差内的浮点溢出按比例归一到 100%，否则曲线末值会比收益多出 (Σw − 1)
+    assert sum(body["weights"].values()) == pytest.approx(1.0)
 
 
 # ---------- #34 验收：不可用基金降级 ----------

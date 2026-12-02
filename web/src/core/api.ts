@@ -89,6 +89,23 @@ export interface HealthResponse {
   plugins: { total: number; ready: number; stub: number; unavailable: number };
 }
 
+/** 组合分析的请求体：weights / amounts 二选一（契约 4.7）。 */
+export interface PortfolioRequest {
+  month: string;
+  weights?: Record<string, number>;
+  amounts?: Record<string, number>;
+  cash?: number;
+  include?: Array<"returns" | "curve" | "exposure">;
+}
+
+export interface PortfolioContribution {
+  fund_code: string;
+  weight: number;
+  period_return: number | null;
+  contribution: number | null;
+  available: boolean;
+}
+
 export interface PortfolioCurvePoint {
   date: string;
   index: number;
@@ -131,6 +148,22 @@ export interface PortfolioExposure {
   cash_weight: number;
   funds: ExposureFund[];
   notes: string[];
+}
+
+export interface PortfolioResponse {
+  month: string;
+  status: string;
+  weights: Record<string, number>;
+  total_return: number;
+  contributions: PortfolioContribution[];
+  cash_weight: number;
+  unavailable_weight: number;
+  residual_return: number;
+  notes: string[];
+  errors: string[];
+  meta: Record<string, unknown>;
+  curve: PortfolioCurve | null;
+  exposure: PortfolioExposure | null;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -197,6 +230,21 @@ export const api = {
    */
   report: (snapshot: ReviewResponse) =>
     requestText("/api/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(snapshot),
+    }),
+  /** 组合分析：一次请求拿齐收益、曲线与行业暴露，不逐只打单基金接口。 */
+  portfolio: (payload: PortfolioRequest, signal?: AbortSignal) =>
+    request<PortfolioResponse>("/api/portfolio/review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    }),
+  /** 组合报告与单基金报告同思路：快照原样回传，后端不重新取数。 */
+  portfolioReport: (snapshot: PortfolioResponse) =>
+    requestText("/api/portfolio/report", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(snapshot),
