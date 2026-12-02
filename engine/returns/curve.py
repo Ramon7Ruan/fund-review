@@ -20,6 +20,17 @@ from engine.returns.types import CurvePoint, PortfolioCurve
 
 # 曲线与收益的一致性容差（契约 4.9）。对不上就是算法错，不许放过。
 IDENTITY_TOLERANCE = 1e-8
+# 组合收益按「分项各自 round(8) 后求和」，每只基金最多引入 5e-9 的偏差；
+# 基金越多，末值与 total_return 的差越大。容差按数量放宽，但量级仍在 1e-8，
+# 远小于任何真实的算法错误。
+ROUNDING_SLACK_PER_FUND = 5e-9
+
+
+def identity_tolerance(fund_count: int) -> float:
+    """恒等校验容差：吸收分项舍入，随组合基金数放宽。"""
+    return max(IDENTITY_TOLERANCE, fund_count * ROUNDING_SLACK_PER_FUND + 1e-9)
+
+
 # 连续缺日达到该天数时在 notes 里点名，避免「悄悄把一条直线当净值」
 LONG_GAP_TRADING_DAYS = 3
 
@@ -49,7 +60,8 @@ def compute_portfolio_curve(
     - 现金仓位（1 − Σw）按水平线参与，与 ``compute_portfolio_return`` 同口径记 0 收益。
     - 前值填充只用于时间轴对齐，不改变任何单只基金的区间收益，也不改变首末两点。
     - 不可用基金按水平线参与，权重记入 ``unavailable_weight``，页面与报告要标注。
-    - 传入 ``total_return`` 时校验 ``|I_last − 1 − total_return| ≤ 1e-8``。
+    - 传入 ``total_return`` 时校验 ``|I_last − 1 − total_return|`` 是否落在
+      ``identity_tolerance(基金数)`` 内，用于吸收组合收益的逐项舍入。
 
     连续缺 3 个交易日以上不做「踢出组合」处理：那会与收益侧口径冲突
     （收益仍按共同首末算），恒等校验立刻失败。当前做法是照常对齐并在 ``notes`` 里点名。
@@ -138,10 +150,12 @@ def compute_portfolio_curve(
 
     if total_return is not None:
         gap = abs((raw_last - 1.0) - total_return)
-        if gap > IDENTITY_TOLERANCE:
+        tolerance = identity_tolerance(len(weights))
+        if gap > tolerance:
             raise ValueError(
                 "组合曲线末值与组合收益不一致："
-                f"曲线 {raw_last - 1.0:.10f}，收益 {total_return:.10f}，差 {gap:.2e}"
+                f"曲线 {raw_last - 1.0:.10f}，收益 {total_return:.10f}，"
+                f"差 {gap:.2e}，容差 {tolerance:.1e}"
             )
 
     return PortfolioCurve(

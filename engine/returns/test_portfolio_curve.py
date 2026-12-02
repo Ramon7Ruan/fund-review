@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from engine.returns import compute_portfolio_curve, compute_portfolio_return
+from engine.returns.curve import identity_tolerance
 
 FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures"
 FUNDS = json.loads((FIXTURES / "funds.json").read_text(encoding="utf-8"))
@@ -169,6 +170,41 @@ def test_cash_weight_keeps_first_point_at_one_and_identity_holds() -> None:
 
     assert result.cash_weight == pytest.approx(0.2)
     assert curve.points[0].index == pytest.approx(1.0)
-    # 两个字段各自舍入到 8 位，反推末值时容差放宽到 1e-7；函数内部的恒等校验仍是 1e-8
+    # 两个字段各自舍入到 8 位，反推末值时容差放宽到 1e-7
     assert curve.points[-1].index - 1 == pytest.approx(result.total_return, abs=1e-7)
     assert any("现金" in note for note in curve.notes)
+
+
+def equal_weight_inputs(count: int, each: float = 0.1) -> tuple[dict, dict]:
+    """等权组合：每只基金同涨跌。用于构造「分项舍入累积」的边界。"""
+    codes = [f"{i:06d}" for i in range(count)]
+    base = 1.0 / count
+    weights = {code: base for code in codes[:-1]}
+    weights[codes[-1]] = 1.0 - base * (count - 1)
+    index = {
+        code: [
+            {"date": "2026-10-08", "total_return_index": 1.0},
+            {"date": "2026-10-30", "total_return_index": 1.0 + each},
+        ]
+        for code in codes
+    }
+    return weights, index
+
+
+def test_identity_tolerance_absorbs_per_fund_rounding() -> None:
+    """6 只等权时，分项逐项 round(8) 的累积偏差已超过 1e-8，不能被当成算法错误。"""
+    weights, index = equal_weight_inputs(6)
+    result = compute_portfolio_return(weights, index, "2026-10")
+    curve = compute_portfolio_curve(weights, index, "2026-10", total_return=result.total_return)
+
+    gap = abs((curve.points[-1].index - 1) - result.total_return)
+    assert gap > 1e-8  # 固定 1e-8 的旧口径会在这里抛 ValueError
+    assert gap <= identity_tolerance(len(weights))
+
+
+def test_identity_still_rejects_real_mismatch() -> None:
+    weights, index = equal_weight_inputs(6)
+    result = compute_portfolio_return(weights, index, "2026-10")
+
+    with pytest.raises(ValueError, match="组合曲线末值与组合收益不一致"):
+        compute_portfolio_curve(weights, index, "2026-10", total_return=result.total_return + 1e-4)
