@@ -157,3 +157,18 @@ def test_rejects_bad_weights() -> None:
         compute_portfolio_curve({"110022": 0.7, "003095": 0.5}, index_map(), "2026-10")
     with pytest.raises(ValueError):
         compute_portfolio_curve({"110022": -0.1}, index_map(), "2026-10")
+
+
+def test_cash_weight_keeps_first_point_at_one_and_identity_holds() -> None:
+    """Σw < 1 时剩下的现金必须按水平线参与：否则首日不是 1，末值永远对不上收益。"""
+    weights = {"110022": 0.6, "003095": 0.2}  # 余下 20% 现金
+    result = compute_portfolio_return(weights, index_map(), "2026-10")
+    curve = compute_portfolio_curve(
+        weights, index_map(), "2026-10", total_return=result.total_return
+    )
+
+    assert result.cash_weight == pytest.approx(0.2)
+    assert curve.points[0].index == pytest.approx(1.0)
+    # 两个字段各自舍入到 8 位，反推末值时容差放宽到 1e-7；函数内部的恒等校验仍是 1e-8
+    assert curve.points[-1].index - 1 == pytest.approx(result.total_return, abs=1e-7)
+    assert any("现金" in note for note in curve.notes)

@@ -43,9 +43,10 @@ def compute_portfolio_curve(
 ) -> PortfolioCurve:
     """按日合成组合复权指数。
 
-    I_t = Σ_available w_i × (I_i,t / I_i,start) + Σ_unavailable w_i × 1
+    I_t = Σ_available w_i × (I_i,t / I_i,start) + Σ_unavailable w_i × 1 + w_cash × 1
 
     - 日期取可用基金交易日的并集；某基金缺日沿用前一有效值，记入 ``filled_days``。
+    - 现金仓位（1 − Σw）按水平线参与，与 ``compute_portfolio_return`` 同口径记 0 收益。
     - 前值填充只用于时间轴对齐，不改变任何单只基金的区间收益，也不改变首末两点。
     - 不可用基金按水平线参与，权重记入 ``unavailable_weight``，页面与报告要标注。
     - 传入 ``total_return`` 时校验 ``|I_last − 1 − total_return| ≤ 1e-8``。
@@ -62,7 +63,14 @@ def compute_portfolio_curve(
     if any(weight < 0 for weight in weights.values()):
         raise ValueError("权重不能为负")
 
-    start, end, available = _common_bounds(index_map)
+    # 现金仓位与 compute_portfolio_return 同口径：1 − Σw，收益记 0，曲线上是一条水平线。
+    # 不把它算进来，含现金的组合首日就不是 1，末值也永远对不上 total_return。
+    cash_weight = max(0.0, 1.0 - total_weight)
+
+    # 首末交易日只在组合自己的基金里求，index_map 里若有组合外的基金不能把区间拖窄。
+    # 这也保证 available ⊆ weights——两边各判一次就会画出一条含幽灵基金的曲线。
+    scoped = {code: index_map[code] for code in weights if code in index_map}
+    start, end, available = _common_bounds(scoped)
     unavailable = sorted(code for code in weights if code not in available)
     unavailable_weight = round(sum(weights[code] for code in unavailable), 8)
     notes: list[str] = ["组合曲线为标准复权指数加权，首日归一为 1，与组合收益同口径"]
@@ -105,7 +113,7 @@ def compute_portfolio_curve(
             carried[code] = value
             day_total += weights[code] * (value / bases[code])
         # 不可用基金按不变处理：指数恒为 1，收益记 0
-        raw_last = day_total + sum(weights[code] for code in unavailable)
+        raw_last = day_total + sum(weights[code] for code in unavailable) + cash_weight
         points.append(CurvePoint(date=day, index=round(raw_last, 8)))
         if filled_today:
             filled_days.append(day)
@@ -125,6 +133,8 @@ def compute_portfolio_curve(
         )
     if unavailable:
         notes.append("以下基金不可用，曲线中该部分按不变处理：" + "、".join(unavailable))
+    if cash_weight > 0:
+        notes.append(f"未投入基金的 {cash_weight:.2%} 为现金，曲线中按不变处理")
 
     if total_return is not None:
         gap = abs((raw_last - 1.0) - total_return)
