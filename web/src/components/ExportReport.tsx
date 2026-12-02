@@ -17,7 +17,7 @@ const GHOST_BUTTON =
   "hover:border-ink-700 disabled:cursor-not-allowed disabled:text-ink-300";
 
 /** 把 HTML 写进隐藏 iframe 再调起打印，避免新窗口被拦截。 */
-function printDocument(documentHtml: string): void {
+export function printDocument(documentHtml: string): void {
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
@@ -53,7 +53,7 @@ function printDocument(documentHtml: string): void {
   }, 350);
 }
 
-function downloadHtml(name: string, content: string): void {
+export function downloadHtml(name: string, content: string): void {
   const blob = new Blob([content], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

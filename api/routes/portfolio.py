@@ -10,8 +10,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import HTMLResponse
 
 from api.deps import get_service
+from api.report import render_portfolio
 from api.schemas import PortfolioRequest, PortfolioResponse
 from data_pipeline.service import DataService
 from data_pipeline.sources.akshare_source import SourceUnavailable
@@ -296,4 +298,35 @@ def portfolio_review(
         meta=meta,
         curve=curve,
         exposure=exposure,
+    )
+
+
+def _report_filename(payload: PortfolioResponse) -> str:
+    """报告文件名带上月份与基金代码，多次导出不会互相覆盖。
+
+    代码最多列 3 只，其余折成 ``etcN``；基金代码在 4.7 已校验为 6 位数字，
+    月份是 ``YYYY-MM``，两者都不会引入路径字符。
+    """
+    codes = sorted(payload.weights)
+    if not codes:
+        return f"portfolio-{payload.month}-portfolio.html"
+    joined = "-".join(codes[:3])
+    if len(codes) > 3:
+        joined = f"{joined}-etc{len(codes)}"
+    return f"portfolio-{payload.month}-{joined}.html"
+
+
+@router.post("/portfolio/report", response_class=HTMLResponse)
+def export_portfolio_report(payload: PortfolioResponse) -> HTMLResponse:
+    """把组合页面已经渲染过的快照渲染成自包含 HTML（可打印为 PDF）。
+
+    与单基金 /api/report 同一思路：后端不重新取数、不重算，报告数字与页面必然一致。
+    """
+    document = render_portfolio(payload.model_dump())
+    return HTMLResponse(
+        content=document,
+        headers={
+            "Content-Disposition": f'inline; filename="{_report_filename(payload)}"',
+            "Cache-Control": "no-store",
+        },
     )
