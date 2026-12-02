@@ -22,7 +22,12 @@ router = APIRouter(prefix="/api", tags=["portfolio"])
 def _fetch_nav_one(
     code: str, month: str, service: DataService
 ) -> tuple[str, list[dict], dict[str, Any], str | None]:
-    """串行抓取单只基金的数据；失败时返回错误文本，不抛给调用方。"""
+    """串行抓取单只基金的数据；失败时返回错误文本，不抛给调用方。
+
+    这里本身不加锁：即使将来这里改回并发调度，akshare 的并发限制也由
+    ``akshare_source`` 的 ``@serialized`` 兜住（纵深防御），缓存读写与字段
+    标准化照旧并行。详见 ``data_pipeline/sources/akshare_guard.py``。
+    """
     error: str | None = None
     try:
         rows, nav_meta = service.get_nav_adjusted(code, month)

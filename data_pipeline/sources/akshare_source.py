@@ -13,6 +13,8 @@ from typing import Any
 
 import httpx
 
+from data_pipeline.sources.akshare_guard import serialized
+
 # 个股公告接口在 1.20.65 才改成 symbol/indicator/start_date/end_date 签名；
 # 更早版本是 security/symbol/begin_date/end_date，直接调用会 TypeError。
 MIN_AKSHARE_VERSION = "1.20.65"
@@ -46,6 +48,7 @@ def _ensure_akshare_version() -> None:
         )
 
 
+@serialized
 def fetch_fund_nav(code: str, indicator: str = "单位净值走势") -> list[dict[str, Any]]:
     """抓取基金单位净值序列，返回按日期升序的 [{date, nav}]。"""
     ak = _akshare()
@@ -64,6 +67,7 @@ def fetch_fund_nav(code: str, indicator: str = "单位净值走势") -> list[dic
     return points
 
 
+@serialized
 def fetch_fund_holdings(code: str, year: str) -> list[dict[str, Any]]:
     """抓取基金某年披露的持仓，返回 [{code, name, weight, quarter}]。
 
@@ -91,6 +95,7 @@ def fetch_fund_holdings(code: str, year: str) -> list[dict[str, Any]]:
     return rows
 
 
+@serialized
 def fetch_fund_basic(code: str) -> dict[str, Any]:
     """抓取基金基本信息。失败时返回最小信息，不阻塞主流程。"""
     try:
@@ -118,6 +123,7 @@ def market_symbol(code: str) -> str:
     return f"sz{code}"
 
 
+@serialized
 def fetch_stock_bars(code: str, start_date: str, end_date: str) -> tuple[list[dict[str, Any]], str]:
     """抓取个股日线（不复权），新浪为主、腾讯为备。
 
@@ -165,6 +171,7 @@ def fetch_stock_bars(code: str, start_date: str, end_date: str) -> tuple[list[di
     return bars, source
 
 
+@serialized
 def fetch_sw_industries() -> list[dict[str, Any]]:
     """申万一级行业列表：[{industry, sw_code}]。"""
     ak = _akshare()
@@ -183,6 +190,7 @@ def fetch_sw_industries() -> list[dict[str, Any]]:
         raise SourceUnavailable(f"申万行业列表抓取失败：{type(exc).__name__}") from exc
 
 
+@serialized
 def fetch_sw_constituents(sw_code: str) -> list[dict[str, Any]]:
     """某个申万一级行业的成分股：[{code, name}]。"""
     ak = _akshare()
@@ -198,6 +206,7 @@ def fetch_sw_constituents(sw_code: str) -> list[dict[str, Any]]:
     ]
 
 
+@serialized
 def fetch_sw_index_bars(sw_code: str, start_date: str, end_date: str) -> list[dict[str, Any]]:
     """申万一级行业指数日线（只取收盘价，用于算区间收益）。"""
     ak = _akshare()
@@ -219,6 +228,7 @@ def fetch_sw_index_bars(sw_code: str, start_date: str, end_date: str) -> list[di
     return rows
 
 
+@serialized
 def fetch_announcements(day: str) -> list[dict[str, Any]]:
     """按日抓取全市场公告（巨潮/东财），字段含原文链接，供事件陈列过滤。
 
@@ -276,6 +286,7 @@ def _stock_announcements_confirm_empty(code: str, start_date: str, end_date: str
     return isinstance(data, dict) and data.get("total_hits") == 0 and data.get("list") == []
 
 
+@serialized
 def fetch_stock_announcements(code: str, start_date: str, end_date: str) -> list[dict[str, Any]]:
     """按个股抓取公告，日期为 YYYY-MM-DD。要求 akshare>=1.20.65。"""
     _ensure_akshare_version()
@@ -307,6 +318,7 @@ def fetch_stock_announcements(code: str, start_date: str, end_date: str) -> list
     return rows
 
 
+@serialized
 def fetch_fund_announcements(code: str) -> list[dict[str, Any]]:
     """基金自身公告。东财只给报告 ID，原文链接按固定格式拼接（已验证可达）。"""
     ak = _akshare()
