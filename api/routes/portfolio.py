@@ -1,11 +1,12 @@
 """组合收益接口。
 
 与单基金 /api/review 并列：接受多只基金与期初权重/金额，返回组合区间收益；
-``include`` 里显式要 ``curve`` 时再补齐组合复权曲线与区间最大回撤。
+``include`` 里显式要 ``curve`` / ``exposure`` 时再补齐组合复权曲线与行业暴露。
 """
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,9 +15,14 @@ from api.deps import get_service
 from api.schemas import PortfolioRequest, PortfolioResponse
 from data_pipeline.service import DataService
 from data_pipeline.sources.akshare_source import SourceUnavailable
+from engine.portfolio import compute_portfolio_exposure
 from engine.returns import compute_portfolio_curve, compute_portfolio_return
 
 router = APIRouter(prefix="/api", tags=["portfolio"])
+
+# 持仓抓取的并发度：4 是数据源限流下的稳妥值，再多容易被风控。
+# 真正碰 akshare/V8 的那一下由 akshare_source 的 @serialized 串起来，这里只是派发。
+FETCH_WORKERS = 4
 
 
 def _fetch_nav_one(
@@ -51,6 +57,24 @@ def _fetch_nav_one(
     return code, rows, nav_meta, error
 
 
+def _fetch_holdings_one(
+    code: str, year: str, month: str, service: DataService
+) -> tuple[str, list[dict], dict[str, Any], str | None]:
+    """抓取单只基金最近一期披露持仓；失败只记录，不拖垮组合。
+
+    与净值抓取同构：线程池只管派发，真正的 akshare 调用由
+    ``akshare_source`` 的 ``@serialized`` 串行化——持仓接口同样经 py_mini_racer
+    （V8），冷缓存下并发首调一样会崩进程。锁在数据源层，因此这层不需要再加。
+    """
+    try:
+        rows, meta = service.get_holdings(code, year, month)
+        return code, rows, meta, None
+    except SourceUnavailable as exc:
+        return code, [], {}, f"{code} 持仓不可用：{exc}"
+    except Exception as exc:  # noqa: BLE001 - 同上
+        return code, [], {}, f"{code} 持仓抓取失败：{type(exc).__name__}: {exc}"
+
+
 def _curve_payload(curve: Any) -> dict[str, Any]:
     return {
         "points": [{"date": point.date, "index": point.index} for point in curve.points],
@@ -63,6 +87,101 @@ def _curve_payload(curve: Any) -> dict[str, Any]:
         "unavailable_weight": curve.unavailable_weight,
         "notes": list(curve.notes),
     }
+
+
+def _exposure_payload(exposure: Any) -> dict[str, Any]:
+    return {
+        "industries": [
+            {"industry": item.industry, "weight": item.weight} for item in exposure.industries
+        ],
+        "coverage": exposure.coverage,
+        "uncovered": exposure.uncovered,
+        # 「未映射」已含在 coverage 内，单独给出便于页面与报告说明差额构成
+        "unmapped_weight": exposure.unmapped_weight,
+        "cash_weight": exposure.cash_weight,
+        "funds": [
+            {
+                "fund_code": item.fund_code,
+                "weight": item.weight,
+                "quarter": item.quarter,
+                "coverage": item.coverage,
+                "available": item.available,
+                "note": item.note,
+            }
+            for item in exposure.funds
+        ],
+        "notes": list(exposure.notes),
+    }
+
+
+def _build_exposure(
+    weights: dict[str, float],
+    codes: list[str],
+    month: str,
+    cash_weight: float,
+    unavailable: set[str],
+    service: DataService,
+    errors: list[str],
+    meta: dict[str, Any],
+) -> dict[str, Any] | None:
+    """抓持仓 + 行业映射，汇总成组合行业暴露。整体失败时返回 None 并写 errors。"""
+    year = month[:4]
+    holdings_map: dict[str, list[dict]] = {}
+    quarters: dict[str, str] = {}
+    meta["holdings"] = {}
+
+    with ThreadPoolExecutor(max_workers=min(FETCH_WORKERS, len(codes)) or 1) as executor:
+        futures = {
+            executor.submit(_fetch_holdings_one, code, year, month, service): code for code in codes
+        }
+        for future in as_completed(futures):
+            code, rows, holdings_meta, error = future.result()
+            if error is not None:
+                errors.append(error)
+                continue
+            holdings_map[code] = rows
+            quarters[code] = str(holdings_meta.get("quarter") or "")
+            meta["holdings"][code] = {
+                "source": holdings_meta.get("source"),
+                "quarter": holdings_meta.get("quarter"),
+                "count": holdings_meta.get("count"),
+                "as_of": holdings_meta.get("as_of"),
+            }
+
+    stock_codes = sorted({str(row["code"]) for rows in holdings_map.values() for row in rows})
+    industry_map: dict[str, str] = {}
+    if stock_codes:
+        try:
+            industry_map, industry_meta = service.get_industry_map(stock_codes)
+            meta["industry_map"] = {
+                "source": industry_meta.get("source"),
+                "as_of": industry_meta.get("as_of"),
+                "mapped": len(industry_map),
+                "requested": len(stock_codes),
+            }
+            errors.extend(industry_meta.get("attempts", []) or [])
+        except SourceUnavailable as exc:
+            # 行业映射拿不到不是错误路径的终点：「未映射」组照样能出结果
+            errors.append(f"行业映射不可用，暴露归入未映射组：{exc}")
+
+    for rows in holdings_map.values():
+        for row in rows:
+            row["industry"] = industry_map.get(str(row["code"]), row.get("industry", "")) or ""
+
+    exposure = compute_portfolio_exposure(
+        weights,
+        holdings_map,
+        quarters=quarters,
+        unavailable=unavailable,
+        cash_weight=cash_weight,
+    )
+    meta["exposure"] = {
+        "funds": len(holdings_map),
+        "industries": len(exposure.industries),
+        "coverage": exposure.coverage,
+        "uncovered": exposure.uncovered,
+    }
+    return _exposure_payload(exposure)
 
 
 @router.post("/portfolio/review", response_model=PortfolioResponse)
@@ -135,8 +254,20 @@ def portfolio_review(
             curve = _curve_payload(curve_result)
             notes.extend(curve_result.notes)
 
+    exposure: dict[str, Any] | None = None
     if "exposure" in include:
-        notes.append("exposure 尚未实现（#36），本次仅返回收益数据")
+        unavailable = {item.fund_code for item in result.contributions if not item.available}
+        exposure = _build_exposure(
+            weights,
+            codes,
+            payload.month,
+            result.cash_weight,
+            unavailable,
+            service,
+            errors,
+            meta,
+        )
+
     notes.append(
         f"串行抓取完成 {fetch_meta['completed']}/{fetch_meta['requested']}，"
         f"失败 {fetch_meta['failed']}"
@@ -164,4 +295,5 @@ def portfolio_review(
         errors=errors,
         meta=meta,
         curve=curve,
+        exposure=exposure,
     )

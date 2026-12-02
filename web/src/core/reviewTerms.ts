@@ -41,6 +41,11 @@ export const reviewTerms = {
   composition: "按绝对值对比持仓贡献合计和残差的大小。正负方向请看贡献数值。",
   brinson: "按基准比较投资组合收益的归因框架。本项目当前展示持仓贡献和行业对照。",
   anomaly: "按价格、成交量或相对行业表现识别超出规则阈值的变动。",
+  // 组合行业暴露（#36）新增词条，与契约 4.8 同步维护
+  exposure: "把各基金最近一期披露的持仓行业按组合权重汇总，是披露持仓口径，不等于实时持仓。",
+  exposureCoverage: "已归入行业的权重合计。前十大之外的持仓、债券与未披露部分不在其中。",
+  exposureUncovered: "债券、未披露持仓与不可用基金所占的权重，不含显式现金。",
+  disclosureQuarter: "基金披露持仓的报告期。各基金可能不同，逐只标注，不合并成「同期」。",
 } satisfies Record<string, string>;
 
 export type ReviewTerm = keyof typeof reviewTerms;

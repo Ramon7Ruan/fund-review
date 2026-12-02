@@ -160,8 +160,8 @@ def test_portfolio_unknown_include_rejected(client: TestClient) -> None:
     assert response.status_code == 400
 
 
-def test_portfolio_unimplemented_include_has_explicit_notes(client: TestClient) -> None:
-    """#35 的 curve 已落地（有数据就直接给曲线），#36 的 exposure 仍要给明确提示。"""
+def test_portfolio_include_returns_curve_and_exposure(client: TestClient) -> None:
+    """曲线（#35）与行业暴露（#36）都已落地：要什么给什么，不再出现「尚未实现」的说明。"""
     response = client.post(
         "/api/portfolio/review",
         json={
@@ -172,10 +172,9 @@ def test_portfolio_unimplemented_include_has_explicit_notes(client: TestClient) 
     )
     assert response.status_code == 200
     body = response.json()
-    notes = body["notes"]
-    assert not any("curve 尚未实现" in note for note in notes)
+    assert not any("尚未实现" in note for note in body["notes"])
     assert body["curve"] is not None
-    assert any("exposure 尚未实现（#36）" in note for note in notes)
+    assert body["exposure"] is not None
 
 
 def test_portfolio_zero_amount_does_not_hide_illegal_code(client: TestClient) -> None:
