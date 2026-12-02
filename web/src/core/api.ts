@@ -89,6 +89,24 @@ export interface HealthResponse {
   plugins: { total: number; ready: number; stub: number; unavailable: number };
 }
 
+export interface PortfolioCurvePoint {
+  date: string;
+  index: number;
+}
+
+/** 组合复权曲线（契约 4.9）：末值 − 1 必须等于 total_return。 */
+export interface PortfolioCurve {
+  points: PortfolioCurvePoint[];
+  /** 曲线末值减一，由后端按同一口径算出，前端不再从 points[-1] 反推。 */
+  total_return: number;
+  max_drawdown: number;
+  filled_days: string[];
+  start: string;
+  end: string;
+  unavailable_weight: number;
+  notes: string[];
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {

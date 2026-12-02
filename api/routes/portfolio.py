@@ -1,6 +1,7 @@
 """组合收益接口。
 
-与单基金 /api/review 并列：接受多只基金与期初权重/金额，返回组合区间收益。
+与单基金 /api/review 并列：接受多只基金与期初权重/金额，返回组合区间收益；
+``include`` 里显式要 ``curve`` 时再补齐组合复权曲线与区间最大回撤。
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from api.deps import get_service
 from api.schemas import PortfolioRequest, PortfolioResponse
 from data_pipeline.service import DataService
 from data_pipeline.sources.akshare_source import SourceUnavailable
-from engine.returns import compute_portfolio_return
+from engine.returns import compute_portfolio_curve, compute_portfolio_return
 
 router = APIRouter(prefix="/api", tags=["portfolio"])
 
@@ -21,7 +22,12 @@ router = APIRouter(prefix="/api", tags=["portfolio"])
 def _fetch_nav_one(
     code: str, month: str, service: DataService
 ) -> tuple[str, list[dict], dict[str, Any], str | None]:
-    """串行抓取单只基金的数据；失败时返回错误文本，不抛给调用方。"""
+    """串行抓取单只基金的数据；失败时返回错误文本，不抛给调用方。
+
+    这里本身不加锁：即使将来这里改回并发调度，akshare 的并发限制也由
+    ``akshare_source`` 的 ``@serialized`` 兜住（纵深防御），缓存读写与字段
+    标准化照旧并行。详见 ``data_pipeline/sources/akshare_guard.py``。
+    """
     error: str | None = None
     try:
         rows, nav_meta = service.get_nav_adjusted(code, month)
@@ -43,6 +49,20 @@ def _fetch_nav_one(
         "type": fund.get("type") or "",
     }
     return code, rows, nav_meta, error
+
+
+def _curve_payload(curve: Any) -> dict[str, Any]:
+    return {
+        "points": [{"date": point.date, "index": point.index} for point in curve.points],
+        # 曲线自己算出来的末值减一，页面直接引用，不必再从 points[-1] 反推
+        "total_return": curve.total_return,
+        "max_drawdown": curve.max_drawdown,
+        "filled_days": list(curve.filled_days),
+        "start": curve.start,
+        "end": curve.end,
+        "unavailable_weight": curve.unavailable_weight,
+        "notes": list(curve.notes),
+    }
 
 
 @router.post("/portfolio/review", response_model=PortfolioResponse)
@@ -102,8 +122,19 @@ def portfolio_review(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     notes.extend(result.notes)
+    curve: dict[str, Any] | None = None
     if "curve" in include:
-        notes.append("curve 尚未实现（#35），本次仅返回收益数据")
+        try:
+            curve_result = compute_portfolio_curve(
+                weights, index_map, payload.month, total_return=result.total_return
+            )
+        except ValueError as exc:
+            # 曲线与收益对不上是算法问题，明确报错，不给一条画错的线
+            errors.append(f"组合曲线不可用：{exc}")
+        else:
+            curve = _curve_payload(curve_result)
+            notes.extend(curve_result.notes)
+
     if "exposure" in include:
         notes.append("exposure 尚未实现（#36），本次仅返回收益数据")
     notes.append(
@@ -132,4 +163,5 @@ def portfolio_review(
         notes=notes,
         errors=errors,
         meta=meta,
+        curve=curve,
     )
