@@ -1,5 +1,7 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
+import { api, type PortfolioResponse } from "../core/api";
+import { PortfolioAnalysis } from "../features/portfolio-analysis/PortfolioAnalysis";
 import { FundIdentity } from "../features/portfolio-input/FundIdentity";
 import {
   CSV_TEMPLATE,
@@ -12,6 +14,11 @@ import {
 } from "../features/portfolio-input/model";
 
 type Row = { id: number; code: string; values: Record<InputMode, string> };
+type AnalysisState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "ready"; data: PortfolioResponse }
+  | { status: "error"; message: string };
 const percent = (ratio: number) => `${(ratio * 100).toFixed(2)}%`;
 const TEMPLATE_NAME = { weights: "组合权重模板.csv", amounts: "组合金额模板.csv" };
 
@@ -31,6 +38,7 @@ export function PortfolioPage() {
   const [cash, setCash] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
   const [confirmed, setConfirmed] = useState<PortfolioDraft>();
+  const [analysis, setAnalysis] = useState<AnalysisState>({ status: "idle" });
   const [csv, setCsv] = useState<ReturnType<typeof parsePortfolioCsv>>();
   const [reading, setReading] = useState(false);
   const nextId = useRef(0);
@@ -40,6 +48,8 @@ export function PortfolioPage() {
 
   function updateRows(next: Row[]) {
     setConfirmed(undefined);
+    // 输入一变就丢掉旧结果：留着上一次的分析结果比空着更容易看错
+    setAnalysis({ status: "idle" });
     setRows(next);
   }
 
@@ -92,9 +102,33 @@ export function PortfolioPage() {
     setCsv(undefined);
   }
 
+  /**
+   * 一次请求拿齐收益、曲线与行业暴露（契约 6.2 第 3 条：前端不逐只调用 /api/review）。
+   * 失败不吞：页面给出原因与重试入口，用户不至于对着一张空卡片猜。
+   */
+  async function load(draft: PortfolioDraft) {
+    setAnalysis({ status: "loading" });
+    const include: Array<"returns" | "curve" | "exposure"> = ["returns", "curve", "exposure"];
+    try {
+      const data = await api.portfolio(
+        "weights" in draft
+          ? { month: draft.month, include, weights: draft.weights }
+          : { month: draft.month, include, amounts: draft.amounts, cash: draft.cash },
+      );
+      setAnalysis({ status: "ready", data });
+    } catch (error) {
+      setAnalysis({
+        status: "error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (parsed.draft) setConfirmed(parsed.draft);
+    if (!parsed.draft) return;
+    setConfirmed(parsed.draft);
+    void load(parsed.draft);
   }
 
   return (
@@ -236,6 +270,29 @@ export function PortfolioPage() {
           </dl>
         </section>
       )}
+
+      {confirmed && analysis.status === "loading" && (
+        <p role="status" aria-live="polite" className="card text-sm text-ink-700">
+          正在抓取 {Object.keys(parsed.weights).length} 只基金的净值与披露持仓（并发请求，通常 10–30 秒）。
+          首次抓取会慢一些，之后命中缓存。
+        </p>
+      )}
+
+      {confirmed && analysis.status === "error" && (
+        <div role="alert" className="card space-y-2 border-amber-200 text-sm text-amber-900">
+          <p>组合分析没有拿到结果：{analysis.message}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="btn" onClick={() => void load(confirmed)}>
+              重试
+            </button>
+            <span className="text-xs text-ink-500">
+              若提示无法连接后端，请确认 make backend 已启动（默认 8000 端口）。
+            </span>
+          </div>
+        </div>
+      )}
+
+      {confirmed && analysis.status === "ready" && <PortfolioAnalysis data={analysis.data} />}
     </div>
   );
 }
