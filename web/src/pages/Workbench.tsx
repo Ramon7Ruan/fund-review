@@ -7,6 +7,7 @@ import { TermNote } from "../components/TermNote";
 import { api, type ReviewResponse } from "../core/api";
 import { features } from "../core/features";
 import type { ReviewTerm } from "../core/reviewTerms";
+import { FundIdentity } from "../features/portfolio-input/FundIdentity";
 
 type Phase = "idle" | "loading" | "done" | "error";
 
@@ -78,6 +79,8 @@ export function Workbench() {
               inputMode="numeric"
               onChange={(e) => setCode(e.target.value.trim())}
             />
+            {/* 输入满 6 位就查名称：提交前就能确认代码对不对，不必等整份回顾跑完 */}
+            <FundIdentity code={codeValid ? code : undefined} />
           </div>
 
           <div className="flex flex-col gap-1">

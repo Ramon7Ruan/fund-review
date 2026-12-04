@@ -97,19 +97,38 @@ def fetch_fund_holdings(code: str, year: str) -> list[dict[str, Any]]:
 
 @serialized
 def fetch_fund_basic(code: str) -> dict[str, Any]:
-    """抓取基金基本信息。失败时返回最小信息，不阻塞主流程。"""
+    """抓取基金基本信息。
+
+    区分两种「拿不到名称」，上层才能决定要不要缓存：
+
+    - **抓取失败**（网络、接口签名变更、akshare 版本过低）抛 ``SourceUnavailable``，
+      由 ``DataService.get_fund`` 走过期缓存 / 本地导入兜底。绝不能在这里静默返回
+      ``name=code``：那会被当成「已经查到了，只是没有名称」写进长缓存，
+      一次网络抖动就把错误结果锁死一周。
+    - **接口正常但确实没有名称**（代码不存在等）返回 ``degraded=True`` 的占位，
+      上层据此跳过缓存，下次输入同一代码还能重新查。
+    """
+    ak = _akshare()
     try:
-        ak = _akshare()
         df = ak.fund_individual_basic_info_xq(symbol=code)
-        info = dict(zip(df["item"], df["value"], strict=False))
-        return {
-            "code": code,
-            "name": str(info.get("基金名称", code)),
-            "type": str(info.get("基金类型", "")),
-            "company": str(info.get("基金公司", "")),
-        }
-    except Exception:  # noqa: BLE001 - 基本信息属于可选增强
-        return {"code": code, "name": code, "type": "", "company": ""}
+    except Exception as exc:  # noqa: BLE001 - 第三方异常类型不稳定
+        raise SourceUnavailable(f"基金信息抓取失败：{type(exc).__name__}: {exc}") from exc
+
+    if df is None or getattr(df, "empty", True):
+        return {"code": code, "name": code, "type": "", "company": "", "degraded": True}
+
+    info = dict(zip(df["item"], df["value"], strict=False))
+    name = str(info.get("基金名称", "") or "").strip()
+    if not name or name == code:
+        return {"code": code, "name": code, "type": "", "company": "", "degraded": True}
+
+    return {
+        "code": code,
+        "name": name,
+        "type": str(info.get("基金类型", "") or "").strip(),
+        "company": str(info.get("基金公司", "") or "").strip(),
+        "degraded": False,
+    }
 
 
 # ---------- 归因所需：个股行情、申万行业 ----------

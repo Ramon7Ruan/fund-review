@@ -149,3 +149,56 @@ def test_dividends_are_cached_across_calls(tmp_path, monkeypatch):
 
     assert len(calls) == 1, "第二次请求应命中分红缓存"
     service.close()
+
+
+def test_fund_basic_never_caches_a_failed_lookup(tmp_path, monkeypatch):
+    """抓取失败不得写缓存。
+
+    回归用例：早期实现把 ``name=代码`` 的降级值写进 7 天缓存，
+    一次网络抖动就会让该基金永久显示不出名称。
+    """
+    service = _service(tmp_path, [("remote", _fail)])
+    monkeypatch.setattr(akshare_source, "fetch_fund_basic", _fail)
+
+    with pytest.raises(SourceUnavailable):
+        service.get_fund("110022")
+    assert service.cache.get("fund:basic:110022") is None
+    service.close()
+
+
+def test_fund_basic_degraded_placeholder_is_not_cached(tmp_path, monkeypatch):
+    """接口正常但没有名称时返回 degraded 占位，同样不进长缓存。"""
+    service = _service(tmp_path, [("remote", _fail)])
+    monkeypatch.setattr(
+        akshare_source,
+        "fetch_fund_basic",
+        lambda code: {"code": code, "name": code, "type": "", "company": "", "degraded": True},
+    )
+
+    fund = service.get_fund("110022")
+    assert fund["degraded"] is True
+    assert service.cache.get("fund:basic:110022") is None
+    service.close()
+
+
+def test_fund_basic_falls_back_to_stale_cache(tmp_path, monkeypatch):
+    """实时抓取失败但有旧值时返回旧值并标注 stale，而不是让整份回顾 503。"""
+    service = _service(tmp_path, [("remote", _fail)])
+    real = {
+        "code": "110022",
+        "name": "易方达消费行业股票",
+        "type": "股票型-普通",
+        "company": "易方达基金管理有限公司",
+        "degraded": False,
+    }
+    monkeypatch.setattr(akshare_source, "fetch_fund_basic", lambda code: real)
+    assert service.get_fund("110022")["name"] == "易方达消费行业股票"
+
+    # 让缓存过期，再把抓取换成失败
+    service.cache.set("fund:basic:110022", real, ttl_seconds=-1)
+    monkeypatch.setattr(akshare_source, "fetch_fund_basic", _fail)
+
+    fund = service.get_fund("110022")
+    assert fund["name"] == "易方达消费行业股票"
+    assert fund["stale"] is True
+    service.close()

@@ -154,6 +154,12 @@ class DataService:
     # ---------- 基金信息 ----------
 
     def get_fund(self, code: str) -> dict[str, Any]:
+        """基金基本信息。
+
+        降级顺序：实时抓取 → 过期缓存 → 本地导入的净值存在时给占位名。
+        抓取失败绝不写入缓存；接口正常但没有名称的占位（degraded）也不写入，
+        否则一次失败会把「查不到名称」锁死 ``HOLDINGS_TTL_SECONDS``（7 天）。
+        """
         key = f"fund:basic:{code}"
         cached = self.cache.get(key)
         if cached is not None:
@@ -161,15 +167,22 @@ class DataService:
         try:
             info = akshare_source.fetch_fund_basic(code)
         except SourceUnavailable:
+            stale = self.cache.get_stale(key)
+            if stale is not None and not stale.get("degraded"):
+                return {**stale, "cached": True, "stale": True}
             if not self.fund_store.nav_series(code):
                 raise
-            info = {
+            return {
                 "code": code,
                 "name": f"基金 {code}",
                 "type": "",
                 "company": "",
                 "source": "local_import",
+                "degraded": True,
+                "cached": False,
             }
+        if info.get("degraded"):
+            return {**info, "cached": False}
         self.cache.set(key, info, ttl_seconds=HOLDINGS_TTL_SECONDS)
         return {**info, "cached": False}
 

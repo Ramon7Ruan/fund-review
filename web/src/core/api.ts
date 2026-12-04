@@ -67,6 +67,10 @@ export interface FundInfo {
   type?: string;
   company?: string;
   cached?: boolean;
+  /** 后端明确标注「接口正常但没有名称」或「已降级到本地导入」，前端不再靠字符串比较去猜。 */
+  degraded?: boolean;
+  /** 实时抓取失败、返回的是过期缓存。 */
+  stale?: boolean;
 }
 
 export interface ReviewResponse {
