@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from api.app import create_app
 from api.deps import get_service
-from tests.fakes import FailingService, FakeService
+from tests.fakes import FailingService, FakeService, NoFundInfoService
 
 
 @pytest.fixture
@@ -88,3 +88,55 @@ def test_review_reports_source_failure_as_503() -> None:
 
     assert response.status_code == 503
     assert "净值数据不可用" in response.json()["error"]["message"]
+
+
+def test_review_survives_fund_info_failure() -> None:
+    """基本信息不可用不得让回顾整体 503（契约 4.1：基本信息是可选增强）。
+
+    净值、持仓、归因都不依赖它；拦住整页等于把可选增强当成了硬依赖。
+    """
+    app = create_app()
+    app.dependency_overrides[get_service] = lambda: NoFundInfoService()
+    with TestClient(app) as test_client:
+        response = test_client.post(
+            "/api/review", json={"fund_code": "110022", "month": "2026-10"}
+        )
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    body = response.json()
+    # 占位基金信息：结构不变，名称回落为代码
+    assert body["fund"]["code"] == "110022"
+    assert body["fund"]["name"] == "110022"
+    assert body["fund"]["degraded"] is True
+    # 失败原因写进 errors，不吞
+    assert any("基金信息不可用" in item for item in body["errors"])
+    # 其余环节照常完成
+    assert body["nav_series"]
+    assert body["results"]["returns.interval"]["status"] == "ready"
+
+
+def test_review_survives_fund_info_failure() -> None:
+    """基本信息不可用不得让回顾整体 503（契约 4.1：基本信息是可选增强）。
+
+    净值、持仓、归因都不依赖它；拦住整页等于把可选增强当成了硬依赖。
+    """
+    app = create_app()
+    app.dependency_overrides[get_service] = lambda: NoFundInfoService()
+    with TestClient(app) as test_client:
+        response = test_client.post(
+            "/api/review", json={"fund_code": "110022", "month": "2026-10"}
+        )
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    body = response.json()
+    # 占位基金信息：结构不变，名称回落为代码
+    assert body["fund"]["code"] == "110022"
+    assert body["fund"]["name"] == "110022"
+    assert body["fund"]["degraded"] is True
+    # 失败原因写进 errors，不吞
+    assert any("基金信息不可用" in item for item in body["errors"])
+    # 其余环节照常完成
+    assert body["nav_series"]
+    assert body["results"]["returns.interval"]["status"] == "ready"

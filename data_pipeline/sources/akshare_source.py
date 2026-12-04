@@ -95,32 +95,40 @@ def fetch_fund_holdings(code: str, year: str) -> list[dict[str, Any]]:
     return rows
 
 
+def _degraded_basic(code: str) -> dict[str, Any]:
+    """拿不到名称时的占位。``degraded`` 是给上层「别写缓存」的信号。"""
+    return {"code": code, "name": code, "type": "", "company": "", "degraded": True}
+
+
 @serialized
 def fetch_fund_basic(code: str) -> dict[str, Any]:
     """抓取基金基本信息。
 
-    区分两种「拿不到名称」，上层才能决定要不要缓存：
+    **基本信息是可选增强，任何失败都不能拦住主流程。** 净值、持仓、归因都不依赖它，
+    而雪球这个接口只认场外基金：ETF/LOF 等场内代码一律 ``KeyError: 'data'``，
+    抛出去会让整个月度回顾直接 503。因此这里统一降级成 ``degraded`` 占位。
 
-    - **抓取失败**（网络、接口签名变更、akshare 版本过低）抛 ``SourceUnavailable``，
-      由 ``DataService.get_fund`` 走过期缓存 / 本地导入兜底。绝不能在这里静默返回
-      ``name=code``：那会被当成「已经查到了，只是没有名称」写进长缓存，
-      一次网络抖动就把错误结果锁死一周。
-    - **接口正常但确实没有名称**（代码不存在等）返回 ``degraded=True`` 的占位，
-      上层据此跳过缓存，下次输入同一代码还能重新查。
+    早先版本就是静默降级的，但降级值会被写进 7 天缓存，把「查不到名称」锁死一周。
+    现在靠 ``degraded`` 标记让 ``DataService.get_fund`` 跳过缓存，
+    所以既不阻塞主流程，也不会污染缓存——这是本次修复的核心。
     """
-    ak = _akshare()
     try:
+        ak = _akshare()
         df = ak.fund_individual_basic_info_xq(symbol=code)
-    except Exception as exc:  # noqa: BLE001 - 第三方异常类型不稳定
-        raise SourceUnavailable(f"基金信息抓取失败：{type(exc).__name__}: {exc}") from exc
+    except Exception:  # noqa: BLE001 - 第三方异常类型不稳定，且基本信息允许缺失
+        return _degraded_basic(code)
 
     if df is None or getattr(df, "empty", True):
-        return {"code": code, "name": code, "type": "", "company": "", "degraded": True}
+        return _degraded_basic(code)
 
-    info = dict(zip(df["item"], df["value"], strict=False))
+    try:
+        info = dict(zip(df["item"], df["value"], strict=False))
+    except Exception:  # noqa: BLE001 - 返回结构变了同样降级，不猜列名
+        return _degraded_basic(code)
+
     name = str(info.get("基金名称", "") or "").strip()
     if not name or name == code:
-        return {"code": code, "name": code, "type": "", "company": "", "degraded": True}
+        return _degraded_basic(code)
 
     return {
         "code": code,

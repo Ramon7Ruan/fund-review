@@ -35,10 +35,22 @@ def review(payload: ReviewRequest, service: DataService = Depends(get_service)) 
     month = payload.month
     year = month[:4]
 
+    # 基本信息是可选增强：净值、持仓、归因都不依赖它（契约 4.1）。
+    # 这里失败只写 errors 并给占位，绝不整体 503——否则任何数据源抖动都会拦住
+    # 本可正常完成的回顾。与 /api/portfolio/review 的软依赖行为保持一致。
     try:
         fund = service.get_fund(payload.fund_code)
-    except SourceUnavailable as exc:
-        raise HTTPException(status_code=503, detail=f"基金信息不可用：{exc}") from exc
+    except Exception as exc:  # noqa: BLE001 - 基本信息允许缺失，不拖垮主流程
+        errors.append(f"基金信息不可用：{type(exc).__name__}: {exc}")
+        fund = {
+            "code": payload.fund_code,
+            "name": payload.fund_code,
+            "type": "",
+            "company": "",
+            "degraded": True,
+            "name_source": "degraded",
+            "cached": False,
+        }
 
     try:
         nav_series, nav_meta = service.get_nav(payload.fund_code, month)

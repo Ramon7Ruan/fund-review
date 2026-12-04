@@ -10,13 +10,18 @@ from data_pipeline.cache.store import MemoryCache
 from data_pipeline.fallback import SourceChain
 from data_pipeline.fund_store import FundDataStore
 from data_pipeline.service import DataService
-from data_pipeline.sources import akshare_source, eastmoney_dividends
+from data_pipeline.sources import akshare_source, eastmoney_dividends, fund_catalog
 from data_pipeline.sources.akshare_source import SourceUnavailable
 from tests.fakes import FakeService
 
 
 def _fail(*args):
     raise SourceUnavailable("offline")
+
+
+def _degraded(code: str) -> dict[str, object]:
+    """雪球拿不到名称时的占位（ETF/LOF 等场内代码的真实返回形状）。"""
+    return {"code": code, "name": code, "type": "", "company": "", "degraded": True}
 
 
 def _service(tmp_path, fetchers):
@@ -167,13 +172,10 @@ def test_fund_basic_never_caches_a_failed_lookup(tmp_path, monkeypatch):
 
 
 def test_fund_basic_degraded_placeholder_is_not_cached(tmp_path, monkeypatch):
-    """接口正常但没有名称时返回 degraded 占位，同样不进长缓存。"""
+    """雪球与名录都拿不到名称时返回 degraded 占位，且不进长缓存。"""
     service = _service(tmp_path, [("remote", _fail)])
-    monkeypatch.setattr(
-        akshare_source,
-        "fetch_fund_basic",
-        lambda code: {"code": code, "name": code, "type": "", "company": "", "degraded": True},
-    )
+    monkeypatch.setattr(akshare_source, "fetch_fund_basic", lambda code: _degraded(code))
+    monkeypatch.setattr(service, "_fund_catalog", lambda: {})
 
     fund = service.get_fund("110022")
     assert fund["degraded"] is True
@@ -202,3 +204,102 @@ def test_fund_basic_falls_back_to_stale_cache(tmp_path, monkeypatch):
     assert fund["name"] == "易方达消费行业股票"
     assert fund["stale"] is True
     service.close()
+
+
+def test_fund_basic_failure_degrades_instead_of_raising(tmp_path, monkeypatch):
+    """基本信息抓取失败必须降级，不能抛异常。
+
+    回归用例：雪球接口只认场外基金，ETF/LOF 等场内代码一律 KeyError。
+    一旦这里抛 SourceUnavailable，review 端点会整体 503，
+    而净值、持仓、归因其实完全可用——基本信息只是可选增强。
+    """
+    service = _service(tmp_path, [("remote", _fail)])
+    monkeypatch.setattr(akshare_source, "fetch_fund_basic", lambda code: _degraded(code))
+    monkeypatch.setattr(service, "_fund_catalog", lambda: {})
+
+    fund = service.get_fund("510300")
+    assert fund["code"] == "510300"
+    assert fund["degraded"] is True
+    assert fund["name"] == "510300"
+    assert fund["name_source"] == "degraded"
+    # 降级值不得进长缓存，否则「查不到名称」会被锁死 7 天
+    assert service.cache.get("fund:basic:510300") is None
+    service.close()
+
+
+def test_fund_basic_falls_back_to_catalog(tmp_path, monkeypatch):
+    """雪球拿不到名称时回退名录，ETF 因此能显示真名。"""
+    service = _service(tmp_path, [("remote", _fail)])
+    monkeypatch.setattr(akshare_source, "fetch_fund_basic", lambda code: _degraded(code))
+    monkeypatch.setattr(
+        service,
+        "_fund_catalog",
+        lambda: {"510300": {"name": "沪深300ETF华泰柏瑞", "type": "指数型-股票"}},
+    )
+
+    fund = service.get_fund("510300")
+    assert fund["name"] == "沪深300ETF华泰柏瑞"
+    assert fund["type"] == "指数型-股票"
+    assert fund["degraded"] is False
+    assert fund["name_source"] == "akshare.catalog"
+    # 拿到真名才缓存
+    assert service.cache.get("fund:basic:510300")["name"] == "沪深300ETF华泰柏瑞"
+    service.close()
+
+
+def test_fund_basic_prefers_xq_and_never_queries_catalog(tmp_path, monkeypatch):
+    """雪球命中时不得查名录——场外基金的显示名称口径必须保持不变。"""
+    service = _service(tmp_path, [("remote", _fail)])
+    monkeypatch.setattr(
+        akshare_source,
+        "fetch_fund_basic",
+        lambda code: {
+            "code": code,
+            "name": "易方达消费行业股票",
+            "type": "股票型-普通",
+            "company": "易方达基金管理有限公司",
+            "degraded": False,
+        },
+    )
+
+    def _boom():
+        raise AssertionError("雪球命中时不应查询名录")
+
+    monkeypatch.setattr(service, "_fund_catalog", _boom)
+
+    fund = service.get_fund("110022")
+    assert fund["name"] == "易方达消费行业股票"
+    assert fund["name_source"] == "akshare.xq"
+    service.close()
+
+
+def test_fund_basic_catalog_failure_degrades_quietly(tmp_path, monkeypatch):
+    """名录也抓不到时降级占位，不抛异常、不缓存。"""
+    service = _service(tmp_path, [("remote", _fail)])
+    monkeypatch.setattr(akshare_source, "fetch_fund_basic", lambda code: _degraded(code))
+    monkeypatch.setattr(service, "_fund_catalog", lambda: {})
+
+    fund = service.get_fund("999998")
+    assert fund["degraded"] is True
+    assert fund["name_source"] == "degraded"
+    assert service.cache.get("fund:basic:999998") is None
+    service.close()
+
+
+def test_fund_catalog_failure_is_swallowed_and_backed_off(tmp_path, monkeypatch):
+    """名录抓取失败时返回空字典并退避，不让名称查询整体报错。"""
+    service = _service(tmp_path, [("remote", _fail)])
+    calls: list[str] = []
+
+    def _fail_catalog():
+        calls.append("fetch")
+        raise SourceUnavailable("名录不可用")
+
+    monkeypatch.setattr(fund_catalog, "fetch_fund_catalog", _fail_catalog)
+
+    assert service._fund_catalog() == {}
+    assert service._fund_catalog() == {}
+    # 退避窗口内不重复拉 3 万条
+    assert len(calls) == 1
+    service.close()
+

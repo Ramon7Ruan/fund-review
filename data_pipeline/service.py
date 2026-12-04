@@ -20,13 +20,19 @@ from typing import Any
 from data_pipeline.cache.store import Cache, MemoryCache
 from data_pipeline.fallback import SourceChain
 from data_pipeline.fund_store import FundDataStore
-from data_pipeline.sources import akshare_source, danjuan_fund, eastmoney_dividends
+from data_pipeline.sources import akshare_source, danjuan_fund, eastmoney_dividends, fund_catalog
 from data_pipeline.sources.akshare_source import SourceUnavailable
 from engine.holdings import build_periods
 from engine.returns.dividend import total_return_index
 
 NAV_TTL_SECONDS = 6 * 3600
 HOLDINGS_TTL_SECONDS = 7 * 24 * 3600
+# 全市场基金名录：约 3 万条，整份缓存一天即可（基金成立/清盘是低频事件）
+CATALOG_KEY = "fund:catalog:v1"
+CATALOG_TTL_SECONDS = 24 * 3600
+# 名录抓取失败后的退避窗口：期间不再重试 3 万条的整份拉取
+CATALOG_FAIL_KEY = "fund:catalog:failed:v1"
+CATALOG_FAIL_TTL_SECONDS = 60
 # 分红变动极少，缓存一周；sync_nav 主动同步时不走缓存
 DIVIDEND_TTL_SECONDS = 7 * 24 * 3600
 # 行业映射抓取失败后的退避窗口：期间不再重试 31 个行业
@@ -153,12 +159,40 @@ class DataService:
 
     # ---------- 基金信息 ----------
 
+    def _fund_catalog(self) -> dict[str, dict[str, str]]:
+        """全市场基金名录，整份缓存；抓取失败退避 60 秒。
+
+        名录约 3 万条，**绝不能按需逐只调用**——整份拉一次缓存起来。
+        single-flight 保证并发请求（组合分析会并发查多只）只拉一次。
+        失败时返回空字典，由调用方降级，不抛异常：名称只是可选增强。
+        """
+        with self._lock_for(CATALOG_KEY):
+            cached = self.cache.get(CATALOG_KEY)
+            if cached is not None:
+                return cached
+            if self.cache.get(CATALOG_FAIL_KEY):
+                return {}
+            try:
+                catalog = fund_catalog.fetch_fund_catalog()
+            except SourceUnavailable:
+                self.cache.set(CATALOG_FAIL_KEY, True, ttl_seconds=CATALOG_FAIL_TTL_SECONDS)
+                return {}
+            self.cache.set(CATALOG_KEY, catalog, ttl_seconds=CATALOG_TTL_SECONDS)
+            return catalog
+
     def get_fund(self, code: str) -> dict[str, Any]:
         """基金基本信息。
 
-        降级顺序：实时抓取 → 过期缓存 → 本地导入的净值存在时给占位名。
-        抓取失败绝不写入缓存；接口正常但没有名称的占位（degraded）也不写入，
-        否则一次失败会把「查不到名称」锁死 ``HOLDINGS_TTL_SECONDS``（7 天）。
+        **名称回退链**（契约 4.1）：
+
+        1. ``akshare.xq`` 雪球 —— 优先，场外基金口径以此为准；
+        2. ``akshare.catalog`` 东财名录 —— 仅在雪球拿不到名称时回退，
+           用于 ETF / LOF 等雪球不认的场内代码；
+        3. ``degraded`` 占位 —— 两者都没有时 ``name`` 回落为代码。
+
+        缓存规则：只有拿到**真实名称**（第 1、2 级）才写缓存；
+        ``degraded`` 占位一律不写，否则一次失败会把「查不到名称」锁死 7 天。
+        抓取异常时依次走 过期缓存 → 本地导入占位，都没有才向上抛。
         """
         key = f"fund:basic:{code}"
         cached = self.cache.get(key)
@@ -179,12 +213,31 @@ class DataService:
                 "company": "",
                 "source": "local_import",
                 "degraded": True,
+                "name_source": "degraded",
                 "cached": False,
             }
-        if info.get("degraded"):
+
+        if not info.get("degraded"):
+            # 雪球命中：不查名录，场外基金口径保持不变
+            info = {**info, "name_source": "akshare.xq"}
+            self.cache.set(key, info, ttl_seconds=HOLDINGS_TTL_SECONDS)
             return {**info, "cached": False}
-        self.cache.set(key, info, ttl_seconds=HOLDINGS_TTL_SECONDS)
-        return {**info, "cached": False}
+
+        hit = self._fund_catalog().get(code)
+        if hit:
+            # 名录命中：真名，可缓存。名录没有公司列，company 留空。
+            info = {
+                "code": code,
+                "name": hit["name"],
+                "type": hit.get("type", ""),
+                "company": "",
+                "degraded": False,
+                "name_source": "akshare.catalog",
+            }
+            self.cache.set(key, info, ttl_seconds=HOLDINGS_TTL_SECONDS)
+            return {**info, "cached": False}
+
+        return {**info, "name_source": "degraded", "cached": False}
 
     # ---------- 净值 ----------
 

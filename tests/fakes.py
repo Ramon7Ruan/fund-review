@@ -183,6 +183,13 @@ class FailingService(FakeService):
         return super().get_nav(code, month)
 
 
+class NoFundInfoService(FakeService):
+    """基本信息不可用的服务：验证回顾不会因此整体失败。"""
+
+    def get_fund(self, code: str) -> dict[str, Any]:
+        raise SourceUnavailable("基本信息接口不可用")
+
+
 class SlowService(FakeService):
     """每次抓取带延迟，并记录最大并发数，用于验证多基金串行抓取。"""
 
