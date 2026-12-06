@@ -63,6 +63,7 @@ const SNAPSHOT: PortfolioResponse = {
     funds: [],
     notes: [],
   },
+  anomalies: null,
 };
 
 function fillAndSubmit(submitLabel: string) {
@@ -141,11 +142,16 @@ describe("首页与组合分析页数字一致", () => {
     expect(portfolioText).toContain("16.44%");
   });
 
-  it("两侧请求参数相同（同一份 include 与权重）", async () => {
+  it("两侧用同一份月份与权重", async () => {
+    // 两页都要 anomalies（首页截取、组合页给完整清单），但收益口径必须同源，
+    // 所以 month 与 weights 必须完全一致。
     const spy = vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
     await renderBoth();
     const calls = spy.mock.calls.map((call) => call[0]);
     expect(calls).toHaveLength(2);
-    expect(calls[0]).toEqual(calls[1]);
+    expect(calls[0].month).toBe(calls[1].month);
+    expect(calls[0].weights).toEqual(calls[1].weights);
+    expect(calls[0].include).toContain("anomalies");
+    expect(calls[1].include).toContain("anomalies");
   });
 });

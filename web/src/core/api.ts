@@ -99,7 +99,7 @@ export interface PortfolioRequest {
   weights?: Record<string, number>;
   amounts?: Record<string, number>;
   cash?: number;
-  include?: Array<"returns" | "curve" | "exposure">;
+  include?: Array<"returns" | "curve" | "exposure" | "anomalies">;
 }
 
 export interface PortfolioContribution {
@@ -154,6 +154,24 @@ export interface PortfolioExposure {
   notes: string[];
 }
 
+export interface PortfolioAnomaly {
+  code: string;
+  name: string;
+  date: string;
+  kind: "price" | "volume" | "relative" | "industry" | "notice";
+  value: number;
+  note: string;
+  window: "1m" | "1q" | "1y";
+  source: string;
+  url: string;
+}
+
+export interface PortfolioAnomalies {
+  items: PortfolioAnomaly[];
+  count: number;
+  notes: string[];
+}
+
 export interface PortfolioResponse {
   month: string;
   status: string;
@@ -168,6 +186,8 @@ export interface PortfolioResponse {
   meta: Record<string, unknown>;
   curve: PortfolioCurve | null;
   exposure: PortfolioExposure | null;
+  /** 只有 include 里要了 anomalies 才返回；null 表示「没要」而非「算不出来」 */
+  anomalies: PortfolioAnomalies | null;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

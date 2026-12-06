@@ -163,42 +163,57 @@ class FakeService:
         }
 
     def get_events(
-        self, fund_code, holding_codes, month: str, *, window: str = "1m"
+        self,
+        fund_code,
+        holding_codes,
+        month: str,
+        *,
+        window: str = "1m",
+        include_fund_notices: bool = True,
     ) -> tuple[list[dict], dict]:
         # 1y 窗口下把日期放在窗口起点，验证调用方没有把它当「当月」用
         date = f"{month}-28" if window == "1m" else "2026-01-15"
-        return (
-            [
-                {
-                    "code": "600519",
-                    "title": "贵州茅台:2026年第三季度报告",
-                    "date": date,
-                    "url": "https://data.eastmoney.com/notices/detail/600519/x.html",
-                    "event_type": "stock_notice",
-                },
-                {
-                    "code": "000001",
-                    "title": "与持仓无关的公告",
-                    "date": date,
-                    "url": "https://data.eastmoney.com/notices/detail/000001/y.html",
-                    "event_type": "stock_notice",
-                },
-                {
-                    "code": "600519",
-                    "title": "缺少原文链接的公告",
-                    "date": date,
-                    "url": "",
-                    "event_type": "stock_notice",
-                },
-            ],
+        rows = [
             {
-                "source": "fake",
-                "cached": False,
-                "count": 3,
-                "missing": [],
-                "window": window,
+                "code": "600519",
+                "title": "贵州茅台:2026年第三季度报告",
+                "date": date,
+                "url": "https://data.eastmoney.com/notices/detail/600519/x.html",
+                "event_type": "stock_notice",
             },
-        )
+            {
+                "code": "000001",
+                "title": "与持仓无关的公告",
+                "date": date,
+                "url": "https://data.eastmoney.com/notices/detail/000001/y.html",
+                "event_type": "stock_notice",
+            },
+            {
+                "code": "600519",
+                "title": "缺少原文链接的公告",
+                "date": date,
+                "url": "",
+                "event_type": "stock_notice",
+            },
+        ]
+        if include_fund_notices:
+            rows.append(
+                {
+                    "code": str(fund_code).zfill(6),
+                    "title": "关于变更基金经理的公告",
+                    "date": date,
+                    "url": "https://fund.eastmoney.com/notice/z.html",
+                    "event_type": "fund_notice",
+                }
+            )
+        return rows, {
+            "source": "fake",
+            "cached": False,
+            "count": len(rows),
+            "missing": [],
+            "window": window,
+            "include_fund_notices": include_fund_notices,
+        }
 
 
 class FailingService(FakeService):

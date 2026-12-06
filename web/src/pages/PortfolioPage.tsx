@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useLocation } from "react-router-dom";
 
 import { api, type PortfolioResponse } from "../core/api";
+import { AnomalyTimeline } from "../features/home/AnomalyTimeline";
 import { PortfolioAnalysis } from "../features/portfolio-analysis/PortfolioAnalysis";
 import {
   PortfolioInputForm,
@@ -49,7 +50,12 @@ export function PortfolioPage() {
    */
   async function load(draft: PortfolioDraft) {
     setAnalysis({ status: "loading" });
-    const include: Array<"returns" | "curve" | "exposure"> = ["returns", "curve", "exposure"];
+    const include: Array<"returns" | "curve" | "exposure" | "anomalies"> = [
+      "returns",
+      "curve",
+      "exposure",
+      "anomalies",
+    ];
     try {
       const data = await api.portfolio(
         "weights" in draft
@@ -130,7 +136,13 @@ export function PortfolioPage() {
         </div>
       )}
 
-      {confirmed && analysis.status === "ready" && <PortfolioAnalysis data={analysis.data} />}
+      {confirmed && analysis.status === "ready" && (
+        <>
+          <PortfolioAnalysis data={analysis.data} />
+          {/* 完整异动清单：首页只给最显著的若干条，这里不截取 */}
+          <AnomalyTimeline anomalies={analysis.data.anomalies} />
+        </>
+      )}
     </div>
   );
 }

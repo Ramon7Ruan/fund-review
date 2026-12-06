@@ -34,6 +34,7 @@ const SNAPSHOT: PortfolioResponse = {
   meta: {},
   curve: null,
   exposure: null,
+  anomalies: null,
 };
 
 describe("组合报告导出", () => {

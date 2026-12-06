@@ -47,13 +47,19 @@ def _detect_price(
 
     `value` 是单日涨跌幅（小数）。行情为不复权口径，除权除息日会被算进来——
     这一点写进 `note`，不假装已复权。
+
+    组合有 20+ 只持仓个股时不限量会到 75 条，首页撑不住：
+    每只标的按幅度取最大的 `price_max_per_code` 条，再整体取最大的
+    `price_max_total` 条。量化异动按幅度筛选是数据展示，不属于口径禁止的
+    「按重要程度排序事件」（那条针对公告）。
     """
-    found: list[Anomaly] = []
+    grouped: dict[str, list[Anomaly]] = {}
     for code, series in quotes.items():
         rows = _bars_of(series)
         if len(rows) < 2:
             continue
         name = names.get(code) or code
+        hits: list[Anomaly] = []
         for previous, current in zip(rows, rows[1:], strict=False):
             base = float(previous["close"])
             if base <= 0:
@@ -61,7 +67,7 @@ def _detect_price(
             move = float(current["close"]) / base - 1.0
             if abs(move) < rule.price_move_pct:
                 continue
-            found.append(
+            hits.append(
                 Anomaly(
                     code=code,
                     name=name,
@@ -72,7 +78,21 @@ def _detect_price(
                     window="1m",
                 )
             )
-    notes = [f"价格异动：单日涨跌绝对值 ≥ {rule.price_move_pct:.0%}，共 {len(found)} 条"]
+        if hits:
+            hits.sort(key=lambda item: abs(item.value), reverse=True)
+            grouped[code] = hits[: rule.price_max_per_code]
+
+    found = [item for hits in grouped.values() for item in hits]
+    found.sort(key=lambda item: abs(item.value), reverse=True)
+    total = len(found)
+    found = found[: rule.price_max_total]
+
+    notes = [
+        f"价格异动：单日涨跌绝对值 ≥ {rule.price_move_pct:.0%}，"
+        f"共 {len(found)} 条（每只标的最多 {rule.price_max_per_code} 条，按幅度取最大）"
+    ]
+    if total > len(found):
+        notes.append(f"另有 {total - len(found)} 条幅度较小的价格异动未展示")
     return found, notes
 
 
@@ -134,11 +154,15 @@ def _detect_notice(
     allowed: set[str],
     names: Mapping[str, str],
     rule: AnomalyRule,
+    window_label: str = "1 年",
 ) -> tuple[list[Anomaly], list[str]]:
     """个股与基金公告，按标题关键词筛选，每只标的限量。
 
     可溯源是硬要求：没有 http(s) 原文链接的条目直接丢弃，不进清单。
     丢弃条数写进说明，让「少展示」本身可被检查。
+
+    `window_label` 只影响说明文案——单基金用 1 年窗口，组合首页用 1 月窗口，
+    写死成「近 1 年」会让组合页面的说明与实际抓取范围不符。
     """
     grouped: dict[str, list[Anomaly]] = {}
     dropped_untraceable = 0
@@ -186,8 +210,8 @@ def _detect_notice(
     truncated = max(0, len(found) - rule.notice_max_total)
     found = found[: rule.notice_max_total]
     notes = [
-        f"公告异动：近 1 年按标题关键词筛选，每只标的最多 {rule.notice_max_per_code} 条，"
-        f"共 {len(found)} 条"
+        f"公告异动：近 {window_label}按标题关键词筛选，每只标的最多 "
+        f"{rule.notice_max_per_code} 条，共 {len(found)} 条"
     ]
     if truncated:
         notes.append(f"另有 {truncated} 条较早公告未展示（总量上限 {rule.notice_max_total}）")
@@ -210,6 +234,7 @@ def detect_anomalies(
     notices: Sequence[Mapping[str, Any]] | None = None,
     fund_code: str = "",
     holding_codes: Sequence[str] | None = None,
+    notice_window_label: str = "1 年",
 ) -> tuple[tuple[Anomaly, ...], tuple[str, ...]]:
     """按规则筛选异动。返回 `(异动记录, 口径说明)`。
 
@@ -220,8 +245,9 @@ def detect_anomalies(
     - `names`：`{code: 名称}`，行情记录里没有名称时用
     - `industry_map`：`{code: industry}`，把持仓归到行业
     - `industry_bars`：`{industry: [{date, close}]}`，季度窗口的行业日线
-    - `notices`：近 1 年公告原始记录
+    - `notices`：公告原始记录
     - `fund_code` / `holding_codes`：判定公告「直接相关」的范围
+    - `notice_window_label`：公告实际抓取窗口的文案（单基金 1 年、组合首页 1 月）
 
     `volume` / `relative` 两类规则本轮不实现（见开发计划 §1.2）。
     """
@@ -252,7 +278,9 @@ def detect_anomalies(
     if notices:
         allowed = {str(fund_code).zfill(6)} if fund_code else set()
         allowed |= {str(code).zfill(6) for code in (holding_codes or [])}
-        notice_hits, notice_notes = _detect_notice(notices, allowed, name_map, active)
+        notice_hits, notice_notes = _detect_notice(
+            notices, allowed, name_map, active, notice_window_label
+        )
         found.extend(notice_hits)
         notes.extend(notice_notes)
     else:

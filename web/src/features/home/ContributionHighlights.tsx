@@ -27,27 +27,47 @@ function pick(contributions: PortfolioContribution[]) {
   return { best, worst };
 }
 
+/**
+ * 标签要跟着数值的符号走。
+ *
+ * 全为正时，贡献最少的那只并不是「拖累」——写「拖累最大 +0.86%」会让用户
+ * 以为是自己看错了。反过来全为负时，最不亏的那只也不叫「贡献最大」。
+ */
+function bestLabel(contribution: number | null): string {
+  return (contribution ?? 0) >= 0 ? "贡献最大" : "跌幅最小";
+}
+
+function worstLabel(contribution: number | null): string {
+  return (contribution ?? 0) <= 0 ? "拖累最大" : "贡献最小";
+}
+
 function Row({
   label,
   item,
   testId,
+  name,
 }: {
   label: string;
   item: PortfolioContribution;
   testId: string;
+  /** 基金名称，来自 meta；拿不到时只显示代码 */
+  name?: string;
 }) {
   return (
     <div className="flex items-baseline justify-between gap-4">
-      <div>
+      <div className="min-w-0">
         <dt className="label">{label}</dt>
-        <dd className="mt-0.5 flex items-baseline gap-2">
-          <span className="font-mono text-sm text-ink-700">{item.fund_code}</span>
-          <span className="type-caption text-ink-600">
+        <dd className="mt-0.5">
+          <p className="truncate text-sm text-ink-900">
+            {name ?? item.fund_code}
+            {name && <span className="ml-2 font-mono type-caption text-ink-600">{item.fund_code}</span>}
+          </p>
+          <p className="type-caption text-ink-600">
             权重 <span className="num">{pct(item.weight)}</span> · 自身涨跌{" "}
             <span className={`num ${TONE_CLASS[toneOf(item.period_return)]}`}>
               {pct(item.period_return, 2, true)}
             </span>
-          </span>
+          </p>
         </dd>
       </div>
       <span
@@ -62,8 +82,11 @@ function Row({
 
 export function ContributionHighlights({
   contributions,
+  names,
 }: {
   contributions: PortfolioContribution[];
+  /** `{代码: 名称}`，来自响应的 meta；缺了就只显示代码 */
+  names?: Record<string, string>;
 }) {
   const { best, worst } = pick(contributions);
   // 只有一只基金时它同时是「最大贡献」和「最大拖累」，重复展示没有信息量
@@ -82,9 +105,19 @@ export function ContributionHighlights({
     <section className="card space-y-3" aria-labelledby="home-contribution">
       <h2 id="home-contribution" className="type-h2 text-ink-900">贡献与拖累</h2>
       <dl className="space-y-3">
-        <Row label="贡献最大" item={best} testId="home-best-contribution" />
+        <Row
+          label={bestLabel(best.contribution)}
+          item={best}
+          testId="home-best-contribution"
+          name={names?.[best.fund_code]}
+        />
         {!sameFund && worst && (
-          <Row label="拖累最大" item={worst} testId="home-worst-contribution" />
+          <Row
+            label={worstLabel(worst.contribution)}
+            item={worst}
+            testId="home-worst-contribution"
+            name={names?.[worst.fund_code]}
+          />
         )}
       </dl>
     </section>

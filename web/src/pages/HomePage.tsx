@@ -11,6 +11,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api, type PortfolioResponse } from "../core/api";
+import { AnomalyTimeline, HOME_LIMIT } from "../features/home/AnomalyTimeline";
 import { ContributionHighlights } from "../features/home/ContributionHighlights";
 import { HeadlineMetrics } from "../features/home/HeadlineMetrics";
 import { MiniCurve } from "../features/home/MiniCurve";
@@ -29,6 +30,18 @@ type State =
   | { status: "ready"; data: PortfolioResponse }
   | { status: "error"; message: string; draft: PortfolioDraft };
 
+/** 从 meta 里取 `{代码: 名称}`；meta 是宽松字典，取不到就返回空对象。 */
+function fundNames(data: PortfolioResponse): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const [code, info] of Object.entries(data.meta ?? {})) {
+    if (info && typeof info === "object" && "name" in info) {
+      const name = (info as { name?: unknown }).name;
+      if (typeof name === "string" && name) names[code] = name;
+    }
+  }
+  return names;
+}
+
 export function HomePage() {
   // 只在首帧读一次：之后输入区自己管状态，这里不需要跟着重算
   const [initial] = useState<PortfolioFormState | null>(() => loadPortfolioDraft());
@@ -37,7 +50,12 @@ export function HomePage() {
 
   async function load(draft: PortfolioDraft, count: number) {
     setState({ status: "loading", count });
-    const include: Array<"returns" | "curve" | "exposure"> = ["returns", "curve", "exposure"];
+    const include: Array<"returns" | "curve" | "exposure" | "anomalies"> = [
+      "returns",
+      "curve",
+      "exposure",
+      "anomalies",
+    ];
     try {
       const data = await api.portfolio(
         "weights" in draft
@@ -118,10 +136,14 @@ export function HomePage() {
         <div className="space-y-4">
           <HeadlineMetrics data={state.data} />
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <ContributionHighlights contributions={state.data.contributions} />
+            <ContributionHighlights
+              contributions={state.data.contributions}
+              names={fundNames(state.data)}
+            />
             <MiniCurve curve={state.data.curve} />
           </div>
           <TopIndustries exposure={state.data.exposure} />
+          <AnomalyTimeline anomalies={state.data.anomalies} limit={HOME_LIMIT} />
 
           <div className="flex flex-wrap items-center gap-3">
             <Link

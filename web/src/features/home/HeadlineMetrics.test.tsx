@@ -28,6 +28,7 @@ function snapshot(overrides: Partial<PortfolioResponse> = {}): PortfolioResponse
       notes: [],
     },
     exposure: null,
+    anomalies: null,
     ...overrides,
   };
 }

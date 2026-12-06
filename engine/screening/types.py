@@ -33,6 +33,11 @@ class AnomalyRule:
     notice_max_per_code: int = 3
     #: 公告总量上限。13 只持仓 × 3 条 = 39 条会撑爆卡片，按日期倒序取最近的若干条。
     notice_max_total: int = 12
+    #: 每只标的最多保留的价格异动条数。组合有 20+ 只持仓个股，
+    #: 不限量时实测会到 75 条——首页是 30 秒速览，撑不住。
+    price_max_per_code: int = 2
+    #: 价格异动总量上限，按涨跌幅度绝对值降序取。
+    price_max_total: int = 12
 
 
 @dataclass(frozen=True)

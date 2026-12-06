@@ -87,10 +87,19 @@ export function MiniCurve({ curve }: { curve: PortfolioCurve | null }) {
   }, [chartOption, curve]);
 
   const usable = curve && curve.points.length > 0;
+  const last = usable ? curve.points[curve.points.length - 1] : null;
+  const change = last ? last.index - 1 : 0;
 
   return (
     <section className="card space-y-2" aria-labelledby="home-curve">
-      <h2 id="home-curve" className="type-h2 text-ink-900">净值走势</h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="home-curve" className="type-h2 text-ink-900">净值走势</h2>
+        {usable && (
+          <span className={`num type-h3 ${change >= 0 ? "text-red-600" : "text-emerald-600"}`}>
+            {pct(change, 2, true)}
+          </span>
+        )}
+      </div>
       {usable ? (
         <>
           <div

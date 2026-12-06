@@ -41,6 +41,7 @@ const SNAPSHOT: PortfolioResponse = {
   meta: {},
   curve: null,
   exposure: null,
+  anomalies: null,
 };
 
 describe("首页", () => {
@@ -108,7 +109,7 @@ describe("首页", () => {
     expect(await screen.findByText(/正在抓取 1 只基金/)).toBeVisible();
   });
 
-  it("提交时按契约一次请求取齐三部分", async () => {
+  it("提交时按契约一次请求取齐四部分", async () => {
     const spy = vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
     renderHome();
     row(1, "110022", "60");
@@ -117,7 +118,7 @@ describe("首页", () => {
     await screen.findByRole("heading", { name: /2026-10 组合回顾/ });
     expect(spy).toHaveBeenCalledWith({
       month: expect.any(String),
-      include: ["returns", "curve", "exposure"],
+      include: ["returns", "curve", "exposure", "anomalies"],
       weights: { "110022": 0.6, "003095": 0.4 },
     });
   });

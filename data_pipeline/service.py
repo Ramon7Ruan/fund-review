@@ -761,6 +761,7 @@ class DataService:
         month: str,
         *,
         window: str = "1m",
+        include_fund_notices: bool = True,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """抓取基金自身与披露持仓个股的公告。
 
@@ -771,10 +772,15 @@ class DataService:
         起算基准是**回顾月份最后一天**向前推。归因事件卡用默认的 `1m`，行为不变；
         异动检测用 `1y` 拉跨窗口公告。
 
-        缓存键带窗口（v3）：否则旧缓存会把当月数据当成 1 年返回。
+        `include_fund_notices`（v0.7）：是否抓基金自身公告。**默认 True，不要改**——
+        单基金回顾依赖基金经理变更、规模变化这类基金公告。组合异动聚合传 False：
+        组合有多只基金，把某一只的基金公告混进来语义不对。
+
+        缓存键带窗口与该开关（v4）：否则旧缓存会把含基金公告的结果返回给组合。
         """
         codes = sorted({str(c).zfill(6) for c in holding_codes})
-        key = f"events:v3:{fund_code}:{month}:{window}:{','.join(codes)}"
+        flag = "1" if include_fund_notices else "0"
+        key = f"events:v4:{fund_code}:{month}:{window}:{flag}:{','.join(codes)}"
         cached = self.cache.get(key)
         if cached is not None:
             return cached["rows"], {**cached["meta"], "cached": True}
@@ -783,10 +789,11 @@ class DataService:
         raw: list[dict[str, Any]] = []
         missing: list[str] = []
 
-        try:
-            raw.extend(akshare_source.fetch_fund_announcements(fund_code))
-        except SourceUnavailable as exc:
-            missing.append(f"基金公告：{exc}")
+        if include_fund_notices:
+            try:
+                raw.extend(akshare_source.fetch_fund_announcements(fund_code))
+            except SourceUnavailable as exc:
+                missing.append(f"基金公告：{exc}")
 
         for code in codes:
             try:
@@ -805,6 +812,7 @@ class DataService:
             "window": window,
             "start": start,
             "end": end,
+            "include_fund_notices": include_fund_notices,
         }
         if not missing:
             # 当月公告要时效（归因在用），保留 6 小时；

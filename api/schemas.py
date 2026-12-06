@@ -23,7 +23,10 @@ class PortfolioRequest(BaseModel):
         default=None, description="{基金代码: 期初投入金额}，单位元，与 weights 二选一"
     )
     cash: float = Field(default=0.0, description="金额模式下的现金金额，单位元")
-    include: list[str] = Field(default_factory=lambda: ["returns"], description="按需返回的内容")
+    include: list[str] = Field(
+        default_factory=lambda: ["returns"],
+        description="按需返回的内容：returns / curve / exposure / anomalies",
+    )
 
     @staticmethod
     def _validate_codes(codes: Iterable[str]) -> None:
@@ -76,7 +79,7 @@ class PortfolioRequest(BaseModel):
 
     def normalized_include(self) -> list[str]:
         """校验 include；空数组等价于 ['returns']。"""
-        allowed = {"returns", "curve", "exposure"}
+        allowed = {"returns", "curve", "exposure", "anomalies"}
         include = self.include or ["returns"]
         unknown = [item for item in include if item not in allowed]
         if unknown:
@@ -99,6 +102,9 @@ class PortfolioResponse(BaseModel):
     # 只有 include 里显式请求时才返回；未请求保持 null，前端据此区分「没要」与「算不出来」
     curve: dict[str, Any] | None = None
     exposure: dict[str, Any] | None = None
+    # 组合异动清单（v0.7）。结构与单基金插件一致：{items, count, notes}。
+    # 依赖 exposure 的持仓数据，include 里要 anomalies 时会一并取持仓。
+    anomalies: dict[str, Any] | None = None
 
 
 class PluginResultPayload(BaseModel):

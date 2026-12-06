@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>首页异动清单 · 三个美术方向</title>
+<style>
+  :root {
+    --ink-900: #0f172a;
+    --ink-700: #334155;
+    --ink-600: #475569;
+    --ink-500: #64748b;
+    --ink-300: #cbd5e1;
+    --ink-200: #e2e8f0;
+    --ink-100: #f1f5f9;
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --up: #dc2626;
+    --down: #059669;
+    --accent: #4f46e5;
+    --accent-soft: #eef2ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px 24px 64px;
+    background: var(--bg);
+    color: var(--ink-900);
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
+  .lead { color: var(--ink-600); margin: 0 0 32px; }
+  h2 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
+  .tag {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    font-size: 12px; background: var(--accent-soft); color: var(--accent);
+  }
+  section { margin-bottom: 48px; }
+  .desc { color: var(--ink-600); margin: 6px 0 16px; }
+  .frame {
+    background: var(--card); border: 1px solid var(--ink-200);
+    border-radius: 14px; padding: 20px; box-shadow: 0 1px 2px rgba(15,23,42,.04);
+  }
+  .grid { display: grid; gap: 14px; }
+  .kpi { display: flex; gap: 28px; align-items: flex-end; flex-wrap: wrap; }
+  .kpi div span { display: block; font-size: 12px; color: var(--ink-500); }
+  .kpi .big { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--ink-600); font-size: 12px; }
+  .card-h {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 15px; font-weight: 600; margin-bottom: 12px;
+  }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 9px 0; border-top: 1px solid var(--ink-100); }
+  li:first-child { border-top: 0; padding-top: 0; }
+  .row { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .title { font-size: 13px; color: var(--ink-900); }
+  .meta { font-size: 12px; color: var(--ink-600); }
+  .pill {
+    display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 11px;
+    background: var(--ink-100); color: var(--ink-600); margin-right: 6px;
+  }
+  .pill.acc { background: var(--accent-soft); color: var(--accent); }
+  .bar { height: 6px; background: var(--ink-100); border-radius: 3px; overflow: hidden; margin-top: 5px; }
+  .bar i { display: block; height: 100%; background: var(--ink-700); border-radius: 3px; }
+  .two { display: grid; grid-template-columns: 1.55fr 1fr; gap: 14px; }
+  .tl { position: relative; padding-left: 18px; }
+  .tl::before {
+    content: ""; position: absolute; left: 4px; top: 4px; bottom: 4px;
+    width: 1px; background: var(--ink-200);
+  }
+  .tl li { position: relative; }
+  .tl li::before {
+    content: ""; position: absolute; left: -17px; top: 14px;
+    width: 7px; height: 7px; border-radius: 50%; background: var(--ink-300);
+  }
+  .tl li.hot::before { background: var(--accent); }
+  .date-grp { font-size: 12px; font-weight: 600; color: var(--ink-600); margin: 12px 0 4px; }
+  .date-grp:first-child { margin-top: 0; }
+  .dense li { padding: 5px 0; }
+  .dense .title { font-size: 12.5px; }
+  .strip {
+    display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;
+  }
+  .chip {
+    padding: 3px 10px; border-radius: 999px; font-size: 12px;
+    border: 1px solid var(--ink-200); color: var(--ink-600); background: var(--card);
+  }
+  .chip.on { background: var(--ink-900); color: #fff; border-color: var(--ink-900); }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--ink-100); }
+  th { font-size: 12px; font-weight: 500; color: var(--ink-600); }
+  .verdict { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: var(--ink-100); font-size: 13px; }
+  .verdict b { font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>首页异动清单 · 三个美术方向</h1>
+  <p class="lead">假设首页已有：涨跌、回撤、贡献、走势、行业前五。下一步要加「一个月内的公告」。下面三种摆法。</p>
+
+  <!-- 方向 A -->
+  <section>
+    <h2>方向 A　克制延续 <span class="tag">改动最小</span></h2>
+    <p class="desc">保持现有灰黑配色，异动清单就是一张普通卡片，放在行业比重下面。列表紧凑，每条一行：日期、标的、标题。</p>
+    <div class="frame">
+      <div class="kpi" style="margin-bottom:18px">
+        <div><span>区间涨跌</span><span class="big up">+2.49%</span></div>
+        <div><span>最大回撤</span><span class="big num" style="font-size:22px">-5.36%</span></div>
+        <div><span>现金权重</span><span class="big num" style="font-size:22px">0.00%</span></div>
+      </div>
+
+      <div class="card-h"><span>近一月公告</span><span class="muted num">8 条</span></div>
+      <ul>
+        <li>
+          <div class="row"><span class="title">贵州茅台 2026 年中期利润分配方案</span><span class="meta num">11-28</span></div>
+          <div class="meta">贵州茅台 · 东方财富</div>
+        </li>
+        <li>
+          <div class="row"><span class="title">比亚迪 员工持股计划第二个锁定期届满</span><span class="meta num">11-28</span></div>
+          <div class="meta">比亚迪 · 东方财富</div>
+        </li>
+        <li>
+          <div class="row"><span class="title">泸州老窖 控股股东拟增持公司股份</span><span class="meta num">11-21</span></div>
+          <div class="meta">泸州老窖 · 东方财富</div>
+        </li>
+      </ul>
+    </div>
+    <div class="verdict"><b>优点</b>　和现有四个卡片语言一致，几乎不用调样式，开发最快。<br><b>缺点</b>　公告被埋在页面最下面，用户不滚到底看不到。</div>
+  </section>
+
+  <!-- 方向 B -->
+  <section>
+    <h2>方向 B　时间轴 <span class="tag">信息感最强</span></h2>
+    <p class="desc">公告按日期倒序排成一条时间轴，日期作为分组标题。重要公告的圆点用强调色，让「哪天发生了事」一眼可见。</p>
+    <div class="frame">
+      <div class="strip">
+        <span class="chip on">全部</span>
+        <span class="chip">公告</span>
+        <span class="chip">价格</span>
+        <span class="chip">行业</span>
+      </div>
+      <div class="card-h"><span>近一月动态</span><span class="muted num">8 条</span></div>
+
+      <div class="date-grp">11 月 28 日</div>
+      <ul class="tl">
+        <li class="hot">
+          <div class="title">贵州茅台 2026 年中期利润分配方案</div>
+          <div class="meta"><span class="pill acc">分红</span>贵州茅台 · 东方财富</div>
+        </li>
+        <li>
+          <div class="title">比亚迪 员工持股计划第二个锁定期届满</div>
+          <div class="meta"><span class="pill">股本</span>比亚迪 · 东方财富</div>
+        </li>
+      </ul>
+
+      <div class="date-grp">11 月 21 日</div>
+      <ul class="tl">
+        <li class="hot">
+          <div class="title">泸州老窖 控股股东拟增持公司股份</div>
+          <div class="meta"><span class="pill acc">增持</span>泸州老窖 · 东方财富</div>
+        </li>
+      </ul>
+    </div>
+    <div class="verdict"><b>优点</b>　「什么时候发生了什么」最直观；强调色圆点把重要公告拎出来；筛选芯片可以按类型过滤。<br><b>缺点</b>　引入强调色需要重新审视全局配色；时间轴占纵向空间。</div>
+  </section>
+
+  <!-- 方向 C -->
+  <section>
+    <h2>方向 C　左右分栏 <span class="tag">宽屏利用率高</span></h2>
+    <p class="desc">左边放指标与图表，右边常驻一条动态流。公告、价格、行业异动混排，像「盘后摘要」的侧边栏。</p>
+    <div class="frame">
+      <div class="two">
+        <div>
+          <div class="kpi" style="margin-bottom:16px">
+            <div><span>区间涨跌</span><span class="big up">+2.49%</span></div>
+            <div><span>最大回撤</span><span class="big num" style="font-size:22px">-5.36%</span></div>
+          </div>
+          <div class="card-h"><span>行业比重</span><span class="muted">前五</span></div>
+          <ul>
+            <li><div class="row"><span class="title">医药生物</span><span class="num">32.41%</span></div><div class="bar"><i style="width:100%"></i></div></li>
+            <li><div class="row"><span class="title">食品饮料</span><span class="num">21.92%</span></div><div class="bar"><i style="width:68%"></i></div></li>
+            <li><div class="row"><span class="title">汽车</span><span class="num">15.74%</span></div><div class="bar"><i style="width:49%"></i></div></li>
+          </ul>
+        </div>
+        <div style="border-left:1px solid var(--ink-100);padding-left:14px">
+          <div class="card-h"><span>近一月动态</span><span class="muted num">8</span></div>
+          <ul class="dense">
+            <li><span class="pill acc">公告</span><span class="title">茅台中期分红方案</span><div class="meta num">11-28</div></li>
+            <li><span class="pill">公告</span><span class="title">比亚迪持股计划届满</span><div class="meta num">11-28</div></li>
+            <li><span class="pill">价格</span><span class="title">古井贡酒 单日 +5.86%</span><div class="meta num">11-13</div></li>
+            <li><span class="pill acc">公告</span><span class="title">泸州老窖 控股股东增持</span><div class="meta num">11-21</div></li>
+            <li><span class="pill">价格</span><span class="title">赛轮轮胎 单日 +6.52%</span><div class="meta num">11-05</div></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="verdict"><b>优点</b>　首屏就能同时看到指标和动态，不用滚动；信息密度最高。<br><b>缺点</b>　窄屏必须退回单栏（等于方向 A）；右侧流会把注意力从主指标上带走。</div>
+  </section>
+
+  <!-- 对比 -->
+  <section>
+    <h2>怎么选</h2>
+    <table>
+      <thead><tr><th>维度</th><th>A 克制延续</th><th>B 时间轴</th><th>C 左右分栏</th></tr></thead>
+      <tbody>
+        <tr><td>开发量</td><td>最小</td><td>中等</td><td>中等</td></tr>
+        <tr><td>首屏可见</td><td>否，要滚动</td><td>否，要滚动</td><td>是</td></tr>
+        <tr><td>时间感</td><td>弱</td><td>强</td><td>中</td></tr>
+        <tr><td>配色改动</td><td>无</td><td>需加强调色</td><td>可无</td></tr>
+        <tr><td>窄屏表现</td><td>好</td><td>好</td><td>退化为 A</td></tr>
+      </tbody>
+    </table>
+    <div class="verdict">
+      <b>我的建议</b>　先做 <b>B</b>。理由：异动清单的价值在于「哪一天发生了什么」，时间轴是唯一能把这个信息直接表达出来的形式；
+      加一个强调色（靛青 #4f46e5）只用于非涨跌类标记，不会和红绿冲突。做完再看要不要把摘要区提到首屏。
+    </div>
+  </section>
+</div>
+</body>
+</html>

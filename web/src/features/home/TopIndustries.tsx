@@ -42,7 +42,12 @@ export function TopIndustries({ exposure }: { exposure: PortfolioExposure | null
 
   return (
     <section className="card space-y-3" aria-labelledby="home-industries">
-      <h2 id="home-industries" className="type-h2 text-ink-900">行业比重</h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="home-industries" className="type-h2 text-ink-900">行业比重</h2>
+        <span className="type-caption text-ink-600">
+          落到行业上 <b className="num text-ink-900">{pct(exposure.coverage)}</b>
+        </span>
+      </div>
 
       {slices.length === 0 ? (
         <p className="type-caption text-ink-600">没有可归到行业的持仓。</p>
@@ -70,8 +75,7 @@ export function TopIndustries({ exposure }: { exposure: PortfolioExposure | null
       <p className="type-caption leading-relaxed text-ink-600">
         前 {Math.min(TOP_N, exposure.industries.length)} 个行业合计{" "}
         <b className="num">{pct(shown - (slices.at(-1)?.isOther ? slices.at(-1)!.weight : 0))}</b>
-        ；落到行业上的权重共 <b className="num">{pct(exposure.coverage)}</b>，
-        另有 <b className="num">{pct(exposure.uncovered)}</b> 未覆盖（前十大之外、债券与现金）。
+        ；另有 <b className="num">{pct(exposure.uncovered)}</b> 未覆盖（前十大之外、债券与现金）。
       </p>
     </section>
   );

@@ -79,3 +79,37 @@ describe("首页贡献与拖累", () => {
     expect(screen.getByText(/没有可用的基金收益/)).toBeVisible();
   });
 });
+
+describe("标签跟随数值符号", () => {
+  it("全为正时第二名标「贡献最小」而不是「拖累最大」", () => {
+    render(
+      <ContributionHighlights
+        contributions={[item("110022", 0.0162), item("003095", 0.0086)]}
+      />,
+    );
+    expect(screen.getByText("贡献最大")).toBeVisible();
+    expect(screen.getByText("贡献最小")).toBeVisible();
+    expect(screen.queryByText("拖累最大")).not.toBeInTheDocument();
+  });
+
+  it("全为负时第一名标「跌幅最小」而不是「贡献最大」", () => {
+    render(
+      <ContributionHighlights
+        contributions={[item("110022", -0.0086), item("003095", -0.0162)]}
+      />,
+    );
+    expect(screen.getByText("跌幅最小")).toBeVisible();
+    expect(screen.getByText("拖累最大")).toBeVisible();
+    expect(screen.queryByText("贡献最大")).not.toBeInTheDocument();
+  });
+
+  it("一正一负时用常规标签", () => {
+    render(
+      <ContributionHighlights
+        contributions={[item("110022", 0.0162), item("003095", -0.0086)]}
+      />,
+    );
+    expect(screen.getByText("贡献最大")).toBeVisible();
+    expect(screen.getByText("拖累最大")).toBeVisible();
+  });
+});

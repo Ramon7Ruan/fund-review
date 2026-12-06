@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import asdict
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,10 +16,11 @@ from fastapi.responses import HTMLResponse
 from api.deps import get_service
 from api.report import render_portfolio
 from api.schemas import PortfolioRequest, PortfolioResponse
-from data_pipeline.service import DataService
+from data_pipeline.service import DataService, window_bounds
 from data_pipeline.sources.akshare_source import SourceUnavailable
 from engine.portfolio import compute_portfolio_exposure
 from engine.returns import compute_portfolio_curve, compute_portfolio_return
+from engine.screening import detect_anomalies
 
 router = APIRouter(prefix="/api", tags=["portfolio"])
 
@@ -116,17 +118,21 @@ def _exposure_payload(exposure: Any) -> dict[str, Any]:
     }
 
 
-def _build_exposure(
-    weights: dict[str, float],
+def _fetch_holdings_and_industry(
     codes: list[str],
     month: str,
-    cash_weight: float,
-    unavailable: set[str],
     service: DataService,
     errors: list[str],
     meta: dict[str, Any],
-) -> dict[str, Any] | None:
-    """抓持仓 + 行业映射，汇总成组合行业暴露。整体失败时返回 None 并写 errors。"""
+) -> tuple[dict[str, list[dict]], dict[str, str], dict[str, str], list[str]]:
+    """抓每只基金的披露持仓并映射行业。
+
+    抽出来是因为**暴露与异动都要用它**——异动检测的「直接相关」判定、
+    行情抓取、行业日线全依赖同一份去重后的持仓个股。不抽的话两者会各抓一遍。
+
+    返回 ``(holdings_map, quarters, industry_map, stock_codes)``。
+    单只基金失败只记 errors，不阻塞其余基金。
+    """
     year = month[:4]
     holdings_map: dict[str, list[dict]] = {}
     quarters: dict[str, str] = {}
@@ -170,6 +176,18 @@ def _build_exposure(
         for row in rows:
             row["industry"] = industry_map.get(str(row["code"]), row.get("industry", "")) or ""
 
+    return holdings_map, quarters, industry_map, stock_codes
+
+
+def _build_exposure(
+    weights: dict[str, float],
+    holdings_map: dict[str, list[dict]],
+    quarters: dict[str, str],
+    cash_weight: float,
+    unavailable: set[str],
+    meta: dict[str, Any],
+) -> dict[str, Any] | None:
+    """把已抓到的持仓汇总成组合行业暴露。纯计算，不再抓数。"""
     exposure = compute_portfolio_exposure(
         weights,
         holdings_map,
@@ -184,6 +202,84 @@ def _build_exposure(
         "uncovered": exposure.uncovered,
     }
     return _exposure_payload(exposure)
+
+
+def _build_anomalies(
+    stock_codes: list[str],
+    holdings_map: dict[str, list[dict]],
+    industry_map: dict[str, str],
+    month: str,
+    service: DataService,
+    errors: list[str],
+) -> dict[str, Any]:
+    """组合异动清单：把全部持仓个股去重后统一检测。
+
+    与单基金插件共用 `detect_anomalies`，只是喂给它的范围不同——组合可能有多只基金
+    持有同一只股票，去重后只检测一次。
+
+    公告用 `window="1m"` 且 `include_fund_notices=False`：首页要的是「一个月内的公告」，
+    而组合有多只基金，把某一只的基金公告混进来语义不对。
+
+    任一环节失败只写 errors 并跳过对应检测类型，不阻塞收益、暴露与其他异动类型。
+    """
+    if not stock_codes:
+        return {
+            "items": [],
+            "count": 0,
+            "notes": ["组合没有可检测的持仓个股"],
+        }
+
+    names = {
+        str(row["code"]): str(row.get("name") or row["code"])
+        for rows in holdings_map.values()
+        for row in rows
+    }
+
+    quotes: dict[str, list[dict]] = {}
+    try:
+        quotes, quotes_meta = service.get_quotes(stock_codes, month)
+        errors.extend(quotes_meta.get("missing", []) or [])
+    except SourceUnavailable as exc:
+        errors.append(f"个股行情不可用，价格异动未检测：{exc}")
+
+    industry_bars: dict[str, list[dict]] = {}
+    industries = sorted({value for value in industry_map.values() if value})
+    if industries:
+        try:
+            q_start, q_end = window_bounds(month, "1q")
+            industry_bars, bars_meta = service.get_industry_bars(industries, q_start, q_end)
+            errors.extend(bars_meta.get("missing", []) or [])
+        except SourceUnavailable as exc:
+            errors.append(f"行业日线不可用，行业异动未检测：{exc}")
+
+    notices: list[dict] = []
+    try:
+        notices, events_meta = service.get_events(
+            "",
+            stock_codes,
+            month,
+            window="1m",
+            include_fund_notices=False,
+        )
+        errors.extend(events_meta.get("missing", []) or [])
+    except SourceUnavailable as exc:
+        errors.append(f"公告不可用，公告异动未检测：{exc}")
+
+    found, notes = detect_anomalies(
+        quotes=quotes or None,
+        names=names,
+        industry_map=industry_map or None,
+        industry_bars=industry_bars or None,
+        notices=notices or None,
+        fund_code="",
+        holding_codes=stock_codes,
+        notice_window_label="1 月",
+    )
+    return {
+        "items": [asdict(item) for item in found],
+        "count": len(found),
+        "notes": list(notes),
+    }
 
 
 @router.post("/portfolio/review", response_model=PortfolioResponse)
@@ -257,18 +353,33 @@ def portfolio_review(
             notes.extend(curve_result.notes)
 
     exposure: dict[str, Any] | None = None
-    if "exposure" in include:
+    anomalies: dict[str, Any] | None = None
+    # 暴露与异动都要持仓与行业映射：抓一次共用，不各抓一遍
+    if "exposure" in include or "anomalies" in include:
         unavailable = {item.fund_code for item in result.contributions if not item.available}
-        exposure = _build_exposure(
-            weights,
-            codes,
-            payload.month,
-            result.cash_weight,
-            unavailable,
-            service,
-            errors,
-            meta,
+        holdings_map, quarters, industry_map, stock_codes = _fetch_holdings_and_industry(
+            codes, payload.month, service, errors, meta
         )
+
+        if "exposure" in include:
+            exposure = _build_exposure(
+                weights,
+                holdings_map,
+                quarters,
+                result.cash_weight,
+                unavailable,
+                meta,
+            )
+
+        if "anomalies" in include:
+            anomalies = _build_anomalies(
+                stock_codes,
+                holdings_map,
+                industry_map,
+                payload.month,
+                service,
+                errors,
+            )
 
     notes.append(
         f"串行抓取完成 {fetch_meta['completed']}/{fetch_meta['requested']}，"
@@ -298,6 +409,7 @@ def portfolio_review(
         meta=meta,
         curve=curve,
         exposure=exposure,
+        anomalies=anomalies,
     )
 
 
