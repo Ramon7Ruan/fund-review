@@ -6,7 +6,7 @@ export default function Panel({ navSeries, month }: PanelProps) {
   return (
     <div className="card h-full">
       <div className="mb-3 flex items-baseline justify-between">
-        <h3 className="text-sm font-semibold text-ink-900">
+        <h3 className="type-h3 text-ink-900">
           <TermNote term="nav">单位净值</TermNote>
         </h3>
         <span className="text-xs text-ink-500">

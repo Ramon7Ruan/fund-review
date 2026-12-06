@@ -8,7 +8,7 @@ export default function Panel({ fund, holdings, month, meta }: PanelProps) {
   return (
     <div className="card h-full">
       <div className="flex items-baseline justify-between">
-        <h3 className="text-sm font-semibold text-ink-900">{fund.name}</h3>
+        <h3 className="type-h3 text-ink-900">{fund.name}</h3>
         <span className="font-mono text-xs text-ink-500">{fund.code}</span>
       </div>
       <dl className="mt-3 space-y-2 text-xs">

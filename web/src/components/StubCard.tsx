@@ -20,7 +20,7 @@ export function StubCard({ title, meta, result, term }: Props) {
     <div className="card flex h-full flex-col justify-between border-dashed">
       <div>
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-ink-900">
+          <h3 className="type-h3 text-ink-900">
             {term ? <TermNote term={term}>{title}</TermNote> : title}
           </h3>
           <StatusBadge status="stub" />

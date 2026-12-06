@@ -8,7 +8,7 @@ import type { PanelProps } from "../../core/features";
 export default function Panel({ result }: PanelProps) {
   return (
     <div className="card border-dashed">
-      <h3 className="text-sm font-semibold text-ink-900">
+      <h3 className="type-h3 text-ink-900">
         <TermNote term="brinson">Brinson 归因</TermNote>
       </h3>
       <p className="mt-2 text-xs text-ink-500">

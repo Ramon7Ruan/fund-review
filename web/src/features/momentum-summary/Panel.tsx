@@ -18,7 +18,7 @@ export default function Panel({ result }: PanelProps) {
 
   return (
     <div className="card h-full">
-      <h3 className="text-sm font-semibold text-ink-900">
+      <h3 className="type-h3 text-ink-900">
         <TermNote term="dailyReturns">涨跌天数分布</TermNote>
       </h3>
       <dl className="mt-3 space-y-2 text-xs">

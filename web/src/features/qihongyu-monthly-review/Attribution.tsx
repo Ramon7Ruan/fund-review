@@ -563,7 +563,7 @@ function compositionOption(
 function EmptyState({ title, hint }: { title: string; hint: string }) {
   return (
     <div className="card h-full border-dashed">
-      <h3 className="text-sm font-semibold text-ink-900">
+      <h3 className="type-h3 text-ink-900">
         <TermNote term="attribution">收益拆解</TermNote>
       </h3>
       <p className="mt-3 text-sm text-ink-700">{title}</p>
@@ -652,7 +652,7 @@ export default function Panel({
   return (
     <div className="card h-full">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-ink-900">
+        <h3 className="type-h3 text-ink-900">
           <TermNote term="attribution">收益拆解</TermNote>
         </h3>
         <span className="text-xs text-ink-500">
@@ -794,36 +794,36 @@ export default function Panel({
           贡献明细（{items.length} 项）
         </summary>
         <div className="mt-2 overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="text-ink-500">
-              <tr className="border-b border-ink-100">
-                <th className="py-1 pr-3 font-medium">股票</th>
-                <th className="py-1 pr-3 font-medium">
+          <table className="table-base">
+            <thead className="table-head">
+              <tr>
+                <th>股票</th>
+                <th>
                   <TermNote term="industry">行业</TermNote>
                 </th>
-                <th className="py-1 pr-3 text-right font-medium">
+                <th className="text-right">
                   <TermNote term="weight">披露权重</TermNote>
                 </th>
-                <th className="py-1 pr-3 text-right font-medium">
+                <th className="text-right">
                   <TermNote term="stockReturn">区间收益</TermNote>
                 </th>
-                <th className="py-1 text-right font-medium">
+                <th className="text-right">
                   <TermNote term="contribution">贡献</TermNote>
                 </th>
               </tr>
             </thead>
-            <tbody className="text-ink-700">
+            <tbody className="table-body text-ink-700">
               {items.map((item) => (
-                <tr key={item.code ?? item.name} className="border-b border-ink-100/60">
-                  <td className="py-1 pr-3">
+                <tr key={item.code ?? item.name}>
+                  <td>
                     {item.name || "—"}
-                    <span className="ml-1 font-mono text-ink-500">{item.code}</span>
+                    <span className="ml-1 font-mono text-ink-600">{item.code}</span>
                   </td>
-                  <td className="py-1 pr-3">{item.industry || "未映射"}</td>
-                  <td className="py-1 pr-3 text-right">{pct(item.weight)}</td>
-                  <td className="py-1 pr-3 text-right">{pct(item.period_return)}</td>
+                  <td>{item.industry || "未映射"}</td>
+                  <td className="table-cell-num">{pct(item.weight)}</td>
+                  <td className="table-cell-num">{pct(item.period_return)}</td>
                   <td
-                    className={`py-1 text-right ${
+                    className={`table-cell-num ${
                       (item.contribution ?? 0) >= 0 ? "text-red-600" : "text-emerald-600"
                     }`}
                   >

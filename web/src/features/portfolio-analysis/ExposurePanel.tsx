@@ -157,21 +157,21 @@ export function ExposurePanel({ exposure }: { exposure: PortfolioExposure }) {
         <>
           <ExposureChart exposure={exposure} />
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[26rem] text-sm">
+            <table className="table-base min-w-[26rem]">
               <caption className="sr-only">组合行业权重明细</caption>
-              <thead>
-                <tr className="border-b border-ink-100 text-left text-xs text-ink-500">
-                  <th scope="col" className="py-2 pr-3 font-medium">行业</th>
-                  <th scope="col" className="py-2 pr-3 text-right font-medium">组合权重</th>
-                  <th scope="col" className="py-2 text-right font-medium">占已覆盖比重</th>
+              <thead className="table-head">
+                <tr>
+                  <th scope="col">行业</th>
+                  <th scope="col" className="text-right">组合权重</th>
+                  <th scope="col" className="text-right">占已覆盖比重</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="table-body">
                 {exposure.industries.map((item) => (
-                  <tr key={item.industry} className="border-b border-ink-100/70">
-                    <td className="py-2 pr-3">{item.industry}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{pct(item.weight)}</td>
-                    <td className="py-2 text-right tabular-nums text-ink-500">
+                  <tr key={item.industry}>
+                    <td>{item.industry}</td>
+                    <td className="table-cell-num">{pct(item.weight)}</td>
+                    <td className="table-cell-num text-ink-600">
                       {exposure.coverage > 0 ? pct(item.weight / exposure.coverage) : "—"}
                     </td>
                   </tr>
@@ -183,29 +183,29 @@ export function ExposurePanel({ exposure }: { exposure: PortfolioExposure }) {
       )}
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[30rem] text-sm">
-          <caption className="pb-2 text-left text-xs text-ink-500">
+        <table className="table-base min-w-[30rem]">
+          <caption className="pb-3 text-left type-caption text-ink-600">
             <TermNote term="disclosureQuarter">逐只基金的披露期与覆盖度</TermNote>
           </caption>
-          <thead>
-            <tr className="border-b border-ink-100 text-left text-xs text-ink-500">
-              <th scope="col" className="py-2 pr-3 font-medium">基金代码</th>
-              <th scope="col" className="py-2 pr-3 text-right font-medium">组合权重</th>
-              <th scope="col" className="py-2 pr-3 font-medium">披露期</th>
-              <th scope="col" className="py-2 pr-3 text-right font-medium">该基金覆盖度</th>
-              <th scope="col" className="py-2 font-medium">状态</th>
+          <thead className="table-head">
+            <tr>
+              <th scope="col">基金代码</th>
+              <th scope="col" className="text-right">组合权重</th>
+              <th scope="col">披露期</th>
+              <th scope="col" className="text-right">该基金覆盖度</th>
+              <th scope="col">状态</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="table-body">
             {exposure.funds.map((fund) => (
-              <tr key={fund.fund_code} className="border-b border-ink-100/70">
-                <td className="py-2 pr-3 font-mono">{fund.fund_code}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{pct(fund.weight)}</td>
-                <td className="py-2 pr-3 text-xs text-ink-700">
+              <tr key={fund.fund_code}>
+                <td className="font-mono">{fund.fund_code}</td>
+                <td className="table-cell-num">{pct(fund.weight)}</td>
+                <td className="type-caption text-ink-700">
                   {fund.quarter || "披露期未提供"}
                 </td>
-                <td className="py-2 pr-3 text-right tabular-nums">{pct(fund.coverage)}</td>
-                <td className={`py-2 text-xs ${fund.available ? "text-ink-500" : "text-amber-700"}`}>
+                <td className="table-cell-num">{pct(fund.coverage)}</td>
+                <td className={`type-caption ${fund.available ? "text-ink-600" : "text-amber-700"}`}>
                   {fund.available ? "可用" : fund.note || "不可用"}
                 </td>
               </tr>

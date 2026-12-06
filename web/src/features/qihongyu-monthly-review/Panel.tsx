@@ -154,7 +154,7 @@ export default function Panel({
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-2">
             {/* 基金名称由上方概览卡展示，这里不重复，避免与页面已有文案撞车 */}
-            <h3 className="text-base font-semibold text-ink-900">月度回顾</h3>
+            <h3 className="type-h3 text-ink-900">月度回顾</h3>
             <span className="font-mono text-xs text-ink-500">{fund?.code}</span>
             <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
               {month}

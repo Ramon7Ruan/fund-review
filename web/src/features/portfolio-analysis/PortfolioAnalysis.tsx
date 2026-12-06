@@ -58,7 +58,7 @@ function Card({
   return (
     <section className="card space-y-3" aria-labelledby={labelledBy}>
       <div>
-        <h2 id={labelledBy} className="font-semibold text-ink-900">
+        <h2 id={labelledBy} className="type-h2 text-ink-900">
           {title}
         </h2>
         {description && <p className="mt-1 text-xs leading-relaxed text-ink-500">{description}</p>}
@@ -154,7 +154,7 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-ink-900">{data.month} 组合月度回顾</h2>
+          <h2 className="type-h2 text-ink-900">{data.month} 组合月度回顾</h2>
           <p className="mt-1 text-sm text-ink-500">
             {Object.keys(data.weights).length} 只基金 ·{" "}
             {curve
@@ -177,7 +177,7 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
         <div className="space-y-4">
           <section className="card space-y-4" aria-labelledby="portfolio-summary">
-            <h2 id="portfolio-summary" className="font-semibold text-ink-900">
+            <h2 id="portfolio-summary" className="type-h2 text-ink-900">
               组合概览
             </h2>
             <dl className="space-y-3">
@@ -299,7 +299,7 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
             <Card title="取数与口径说明" labelledBy="portfolio-notes-heading">
               {data.errors.length > 0 && (
                 <div>
-                  <h3 className="text-xs font-semibold text-amber-800">降级与失败</h3>
+                  <h3 className="type-h3 text-amber-800">降级与失败</h3>
                   <ul className="mt-1 list-disc space-y-1 pl-5 text-xs leading-relaxed text-amber-800">
                     {data.errors.map((item) => (
                       <li key={item}>{item}</li>
@@ -309,7 +309,7 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
               )}
               {data.notes.length > 0 && (
                 <div>
-                  <h3 className="text-xs font-semibold text-ink-700">口径</h3>
+                  <h3 className="type-h3 text-ink-700">口径</h3>
                   <ul className="mt-1 list-disc space-y-1 pl-5 text-xs leading-relaxed text-ink-500">
                     {data.notes.map((item) => (
                       <li key={item}>{item}</li>

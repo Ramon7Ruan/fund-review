@@ -28,58 +28,60 @@ export function ContributionTable({
   return (
     <div className="space-y-3">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[34rem] text-sm">
-          <caption className="pb-2 text-left text-xs text-ink-500">
+        <table className="table-base min-w-[34rem]">
+          <caption className="pb-3 text-left type-caption text-ink-600">
             <TermNote term="portfolioReturn">组合区间收益</TermNote>
             {" "}按基金权重加权；现金收益记 0。
           </caption>
-          <thead>
-            <tr className="border-b border-ink-100 text-left text-xs text-ink-500">
-              <th scope="col" className="py-2 pr-3 font-medium">基金代码</th>
-              <th scope="col" className="py-2 pr-3 text-right font-medium">
+          <thead className="table-head">
+            <tr>
+              <th scope="col">基金代码</th>
+              <th scope="col" className="text-right">
                 <TermNote term="portfolioWeight">权重</TermNote>
               </th>
-              <th scope="col" className="py-2 pr-3 text-right font-medium">区间收益</th>
-              <th scope="col" className="py-2 pr-3 text-right font-medium">收益贡献</th>
-              <th scope="col" className="py-2 font-medium">状态</th>
+              <th scope="col" className="text-right">区间收益</th>
+              <th scope="col" className="text-right">收益贡献</th>
+              <th scope="col">状态</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="table-body">
             {contributions.map((item) => (
-              <tr key={item.fund_code} className="border-b border-ink-100/70">
-                <td className="py-2 pr-3 font-mono">{item.fund_code}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{pct(item.weight)}</td>
+              <tr key={item.fund_code}>
+                <td className="font-mono">{item.fund_code}</td>
+                <td className="table-cell-num">{pct(item.weight)}</td>
                 <td
-                  className={`py-2 pr-3 text-right tabular-nums ${
+                  className={`table-cell-num ${
                     item.available ? TONE_CLASS[toneOf(item.period_return)] : "text-ink-300"
                   }`}
                 >
                   {item.available ? pct(item.period_return, 2, true) : "—"}
                 </td>
                 <td
-                  className={`py-2 pr-3 text-right tabular-nums ${
+                  className={`table-cell-num ${
                     item.available ? TONE_CLASS[toneOf(item.contribution)] : "text-ink-300"
                   }`}
                 >
                   {item.available ? pct(item.contribution, 2, true) : "—"}
                 </td>
-                <td className={`py-2 text-xs ${item.available ? "text-ink-500" : "text-amber-700"}`}>
+                <td className={`type-caption ${item.available ? "text-ink-600" : "text-amber-700"}`}>
                   {item.available ? "可用" : "净值不可用，未计入"}
                 </td>
               </tr>
             ))}
-            <tr className="font-medium">
-              <td className="py-2 pr-3" colSpan={3}>
+          </tbody>
+          <tfoot className="table-foot">
+            <tr>
+              <td colSpan={3}>
                 合计（可用项）
               </td>
-              <td className={`py-2 pr-3 text-right tabular-nums ${TONE_CLASS[toneOf(invested)]}`}>
+              <td className={`table-cell-num ${TONE_CLASS[toneOf(invested)]}`}>
                 {pct(invested, 2, true)}
               </td>
-              <td className="py-2 text-xs text-ink-500">
+              <td className="type-caption text-ink-600">
                 {Math.abs(gap) < 1e-8 ? "与组合收益一致" : `与组合收益差 ${pct(gap)}`}
               </td>
             </tr>
-          </tbody>
+          </tfoot>
         </table>
       </div>
 

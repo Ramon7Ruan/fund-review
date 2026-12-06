@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type PortfolioResponse } from "../core/api";
@@ -107,15 +108,24 @@ function fillPortfolio() {
   fireEvent.change(screen.getByLabelText(/^期初权重.* 2$/), { target: { value: "60" } });
 }
 
+function renderPortfolio() {
+  return render(
+    <MemoryRouter>
+      <PortfolioPage />
+    </MemoryRouter>,
+  );
+}
+
 describe("组合分析结果区", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     vi.spyOn(api, "fund").mockImplementation(async (code) => ({ code, name: code }));
   });
   afterEach(() => vi.restoreAllMocks());
 
   it("确认后展示组合概览、曲线与行业暴露", async () => {
     vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
-    render(<PortfolioPage />);
+    renderPortfolio();
     fillPortfolio();
     fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
 
@@ -133,7 +143,7 @@ describe("组合分析结果区", () => {
 
   it("行业明细逐只标注披露期差异，未映射单列", async () => {
     vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
-    render(<PortfolioPage />);
+    renderPortfolio();
     fillPortfolio();
     fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
 
@@ -146,7 +156,7 @@ describe("组合分析结果区", () => {
 
   it("净值与回撤卡片标出组合口径与逐只权重", async () => {
     vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
-    render(<PortfolioPage />);
+    renderPortfolio();
     fillPortfolio();
     fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
 
@@ -163,7 +173,7 @@ describe("组合分析结果区", () => {
 
   it("行业暴露把行业权重与股票权重的差额摊开讲清楚", async () => {
     vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
-    render(<PortfolioPage />);
+    renderPortfolio();
     fillPortfolio();
     fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
 
@@ -181,7 +191,7 @@ describe("组合分析结果区", () => {
 
   it("不可用基金保留成行并写明原因，不显示为 0", async () => {
     vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
-    render(<PortfolioPage />);
+    renderPortfolio();
     fillPortfolio();
     fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
 
@@ -196,7 +206,7 @@ describe("组合分析结果区", () => {
 
   it("术语注解可点击展开并收起", async () => {
     vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
-    render(<PortfolioPage />);
+    renderPortfolio();
     fillPortfolio();
     fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
 
@@ -226,7 +236,7 @@ describe("组合分析结果区", () => {
         notes: ["没有共同首末交易日，无法绘制组合曲线"],
       },
     });
-    render(<PortfolioPage />);
+    renderPortfolio();
     fillPortfolio();
     fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
 
@@ -251,7 +261,7 @@ describe("组合分析结果区", () => {
         notes: [],
       },
     });
-    render(<PortfolioPage />);
+    renderPortfolio();
     fillPortfolio();
     fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
 
@@ -271,7 +281,7 @@ describe("组合分析结果区", () => {
       curve: null,
       exposure: null,
     });
-    render(<PortfolioPage />);
+    renderPortfolio();
     fillPortfolio();
     fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
 
@@ -283,7 +293,7 @@ describe("组合分析结果区", () => {
 
   it("分析请求失败给出原因与重试入口", async () => {
     const spy = vi.spyOn(api, "portfolio").mockRejectedValue(new Error("无法连接后端服务"));
-    render(<PortfolioPage />);
+    renderPortfolio();
     fillPortfolio();
     fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
 
@@ -297,7 +307,7 @@ describe("组合分析结果区", () => {
   it("导出按钮把同一份快照交给后端渲染", async () => {
     vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
     const report = vi.spyOn(api, "portfolioReport").mockResolvedValue("<!DOCTYPE html>");
-    render(<PortfolioPage />);
+    renderPortfolio();
     fillPortfolio();
     fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
 
@@ -307,7 +317,7 @@ describe("组合分析结果区", () => {
 
   it("窄屏下每张表都在自己的滚动容器里，不把页面撑宽", async () => {
     vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
-    const { container } = render(<PortfolioPage />);
+    const { container } = renderPortfolio();
     fillPortfolio();
     fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
     await screen.findByRole("heading", { name: "组合概览" });
@@ -324,7 +334,7 @@ describe("组合分析结果区", () => {
 
   it("录入 → 分析可以用键盘完成（原生表单提交）", async () => {
     vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
-    const { container } = render(<PortfolioPage />);
+    const { container } = renderPortfolio();
     fillPortfolio();
 
     const form = container.querySelector("form")!;

@@ -218,7 +218,7 @@ export default function Panel({
   if (rows.length === 0) {
     return (
       <div className="card h-full border-dashed">
-        <h3 className="text-sm font-semibold text-ink-900">
+        <h3 className="type-h3 text-ink-900">
           <TermNote term="holdingChanges">持仓变动</TermNote>
         </h3>
         <p className="mt-3 text-sm text-ink-700">未获取到本月披露的持仓数据</p>
@@ -239,7 +239,7 @@ export default function Panel({
   return (
     <div className="card h-full">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-ink-900">
+        <h3 className="type-h3 text-ink-900">
           <TermNote term="holdingChanges">持仓变动</TermNote>
         </h3>
         <span className="text-xs text-ink-500">
@@ -327,38 +327,38 @@ export default function Panel({
       </div>
 
       <div className="mt-4 overflow-x-auto">
-        <div className="text-xs font-medium text-ink-700">持仓明细</div>
-        <table className="mt-1 w-full text-left text-xs">
-          <thead className="text-ink-500">
-            <tr className="border-b border-ink-100">
-              <th className="py-1 pr-3 font-medium">股票</th>
-              <th className="py-1 pr-3 font-medium">
+        <div className="type-caption font-medium text-ink-700">持仓明细</div>
+        <table className="table-base mt-1">
+          <thead className="table-head">
+            <tr>
+              <th>股票</th>
+              <th>
                 <TermNote term="industry">行业</TermNote>
               </th>
-              <th className="py-1 pr-3 text-right font-medium">
+              <th className="text-right">
                 <TermNote term="weight">披露权重</TermNote>
               </th>
               {showRowChanges && (
-                <th className="py-1 text-right font-medium">
+                <th className="text-right">
                   <TermNote term="weightDelta">较上期</TermNote>
                 </th>
               )}
             </tr>
           </thead>
-          <tbody className="text-ink-700">
+          <tbody className="table-body text-ink-700">
             {[...rows]
               .sort((a, b) => b.weight - a.weight)
               .map((row) => {
                 const change = changeMap.get(row.code);
                 return (
-                  <tr key={row.code} className="border-b border-ink-100/60">
-                    <td className="py-1 pr-3">
+                  <tr key={row.code}>
+                    <td>
                       {row.name || "—"}
-                      <span className="ml-1 font-mono text-ink-500">{row.code}</span>
+                      <span className="ml-1 font-mono text-ink-600">{row.code}</span>
                     </td>
-                    <td className="py-1 pr-3">{row.industry?.trim() || "未映射"}</td>
-                    <td className="py-1 pr-3 text-right tabular-nums">{pct(row.weight)}</td>
-                    {showRowChanges && <td className="py-1 text-right tabular-nums">
+                    <td>{row.industry?.trim() || "未映射"}</td>
+                    <td className="table-cell-num">{pct(row.weight)}</td>
+                    {showRowChanges && <td className="table-cell-num">
                       {change && change.status !== "unchanged" ? (
                         <span className={change.delta >= 0 ? "text-red-600" : "text-emerald-600"}>
                           {signedPct(change.delta)}
