@@ -53,6 +53,33 @@ def _month_bounds(month: str) -> tuple[str, str]:
     return start.isoformat(), end.isoformat()
 
 
+def window_bounds(month: str, window: str) -> tuple[str, str]:
+    """按检测窗口返回公告抓取区间。基准是回顾月份最后一天向前推。
+
+    `1m` 就是当月，与 `_month_bounds` 完全一致——归因事件卡的行为不变。
+    `1q` / `1y` 往前推 3 / 12 个自然月，起点落在当月 1 日。
+
+    跨年减法用「总月数」运算，避免 `date` 直接相减在 1 月出错。
+    """
+    if window == "1m":
+        return _month_bounds(month)
+    if window not in {"1q", "1y"}:
+        raise ValueError(f"未知的检测窗口：{window}（应为 1m / 1q / 1y）")
+
+    months_back = 3 if window == "1q" else 12
+    year, number = map(int, month.split("-"))
+    # 以当月 1 日为锚点往前推 months_back 个月
+    total = year * 12 + (number - 1) - months_back
+    start_year, start_month = divmod(total, 12)
+    start = date(start_year, start_month + 1, 1)
+    end = date(year, number, monthrange(year, number)[1])
+    return start.isoformat(), end.isoformat()
+
+
+# 内部别名，保持既有调用点不变
+_window_bounds = window_bounds
+
+
 def _read_snapshot(path: Path) -> dict[str, Any]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -653,21 +680,106 @@ class DataService:
             "adjust": "none",
         }
 
+    def get_industry_bars(
+        self, industries: list[str] | tuple[str, ...], start: str, end: str
+    ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
+        """申万一级行业指数**日线序列** `{industry: [{date, close}]}`。
+
+        异动检测用它做季度窗口的行业涨跌（v0.6）。`get_industry_returns` 是月度聚合，
+        归因在用，**不要改它**——两者用途不同，各自保留。
+
+        单个行业失败只记录，不阻塞其他行业；抓取失败时回落到 `sw_industry_bars.json`
+        快照，快照覆盖不到请求区间就标 missing。
+        """
+        result: dict[str, list[dict[str, Any]]] = {}
+        missing: list[str] = []
+        sources: dict[str, str] = {}
+
+        snapshot = _read_snapshot(INDUSTRY_BARS_SNAPSHOT_PATH)
+        snapshot_indices = snapshot.get("indices")
+        indices = snapshot_indices if isinstance(snapshot_indices, dict) else {}
+
+        code_by_name: dict[str, str] = {}
+        for name, item in indices.items():
+            if isinstance(item, dict) and isinstance(item.get("sw_code"), str):
+                code_by_name[str(name)] = item["sw_code"]
+        try:
+            code_by_name.update(
+                {item["industry"]: item["sw_code"] for item in self._sw_industries()}
+            )
+        except SourceUnavailable:
+            # 行业列表拿不到就用快照里的映射，快照也没有则下面逐个标 missing
+            pass
+
+        for name in industries:
+            key = f"industry:bars:v1:{name}:{start}:{end}"
+            bars = self.cache.get(key)
+            if bars is not None:
+                result[name] = bars
+                sources[name] = "cache"
+                continue
+
+            sw_code = code_by_name.get(name)
+            if not sw_code:
+                missing.append(f"{name}：没有对应的申万行业代码")
+                continue
+            try:
+                bars = akshare_source.fetch_sw_index_bars(sw_code, start, end)
+                sources[name] = "akshare.sw"
+                self.cache.set(key, bars, ttl_seconds=NAV_TTL_SECONDS)
+            except SourceUnavailable as exc:
+                fallback = indices.get(name)
+                raw = fallback.get("bars") if isinstance(fallback, dict) else None
+                bars = [
+                    bar
+                    for bar in (raw if isinstance(raw, list) else [])
+                    if isinstance(bar, dict)
+                    and start <= str(bar.get("date", "")) <= end
+                    and isinstance(bar.get("close"), (int, float))
+                ]
+                if len(bars) < 2:
+                    missing.append(f"{name}：{exc}；快照未覆盖 {start}~{end}")
+                    continue
+                sources[name] = f"snapshot:{snapshot.get('source', 'akshare.sw')}"
+            result[name] = bars
+
+        unique = set(sources.values())
+        return result, {
+            "source": next(iter(unique)) if len(unique) == 1 else ("mixed" if unique else "unavailable"),
+            "sources": sources,
+            "count": len(result),
+            "missing": missing,
+            "start": start,
+            "end": end,
+            "adjust": "none",
+        }
+
     def get_events(
-        self, fund_code: str, holding_codes: list[str] | tuple[str, ...], month: str
+        self,
+        fund_code: str,
+        holding_codes: list[str] | tuple[str, ...],
+        month: str,
+        *,
+        window: str = "1m",
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-        """抓取基金自身与披露持仓个股的当月公告。
+        """抓取基金自身与披露持仓个股的公告。
 
         数据层只负责抓取与归一化；是否展示由 engine.attribution.events 的
         四条准入规则决定，抓到的原始公告不直接等同于可展示事件。
+
+        `window` 决定抓取区间（v0.6）：`1m` 当月、`1q` 3 个自然月、`1y` 12 个自然月。
+        起算基准是**回顾月份最后一天**向前推。归因事件卡用默认的 `1m`，行为不变；
+        异动检测用 `1y` 拉跨窗口公告。
+
+        缓存键带窗口（v3）：否则旧缓存会把当月数据当成 1 年返回。
         """
         codes = sorted({str(c).zfill(6) for c in holding_codes})
-        key = f"events:v2:{fund_code}:{month}:{','.join(codes)}"
+        key = f"events:v3:{fund_code}:{month}:{window}:{','.join(codes)}"
         cached = self.cache.get(key)
         if cached is not None:
             return cached["rows"], {**cached["meta"], "cached": True}
 
-        start, end = _month_bounds(month)
+        start, end = _window_bounds(month, window)
         raw: list[dict[str, Any]] = []
         missing: list[str] = []
 
@@ -690,9 +802,15 @@ class DataService:
             "cached": False,
             "count": len(raw),
             "missing": missing,
+            "window": window,
+            "start": start,
+            "end": end,
         }
         if not missing:
-            self.cache.set(key, {"rows": raw, "meta": meta}, ttl_seconds=NAV_TTL_SECONDS)
+            # 当月公告要时效（归因在用），保留 6 小时；
+            # 跨窗口的历史公告几乎不再变动，放到 7 天——否则每次回顾都要重拉十几秒。
+            ttl = NAV_TTL_SECONDS if window == "1m" else HOLDINGS_TTL_SECONDS
+            self.cache.set(key, {"rows": raw, "meta": meta}, ttl_seconds=ttl)
         return raw, meta
 
     def close(self) -> None:

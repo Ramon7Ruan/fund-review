@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.deps import get_service
 from api.schemas import ReviewRequest, ReviewResponse
-from data_pipeline.service import DataService
+from data_pipeline.service import DataService, window_bounds
 from data_pipeline.sources.akshare_source import SourceUnavailable
 from engine.holdings import (
     HoldingPeriod,
@@ -168,6 +168,31 @@ def review(payload: ReviewRequest, service: DataService = Depends(get_service)) 
     except SourceUnavailable as exc:
         errors.append(f"事件数据不可用：{exc}")
 
+    # 异动检测所需的跨窗口数据（v0.6）：行业日线（1q）与公告（1y）。
+    # 任一失败只记录，不阻塞其他插件——异动检测自身会按缺数据降级。
+    industry_bars: dict[str, list[dict]] = {}
+    industry_bars_meta: dict = {}
+    events_yearly: list[dict] = []
+    events_yearly_meta: dict = {}
+
+    if codes:
+        try:
+            q_start, q_end = window_bounds(month, "1q")
+            industry_bars, industry_bars_meta = service.get_industry_bars(
+                sorted(set(industry_map.values())), q_start, q_end
+            )
+            errors.extend(industry_bars_meta.get("missing", []))
+        except SourceUnavailable as exc:
+            errors.append(f"行业日线不可用：{exc}")
+
+    try:
+        events_yearly, events_yearly_meta = service.get_events(
+            str(fund.get("code", payload.fund_code)), codes, month, window="1y"
+        )
+        errors.extend(events_yearly_meta.get("missing", []))
+    except SourceUnavailable as exc:
+        errors.append(f"年度公告不可用：{exc}")
+
     ctx = PluginContext(
         fund=fund,
         month=month,
@@ -180,6 +205,8 @@ def review(payload: ReviewRequest, service: DataService = Depends(get_service)) 
             "benchmark_returns": benchmark_returns,
             "quote_adjust": quotes_meta.get("adjust", "none"),
             "events": events,
+            "industry_bars": industry_bars,
+            "events_yearly": events_yearly,
         },
     )
 

@@ -68,20 +68,37 @@ def _source_of(url: str) -> str:
     return "公开来源"
 
 
+# 公开别名：异动检测也要按 URL 推断来源名，跨模块引用私有函数不合适
+source_of = _source_of
+
+
 def filter_events(
     events: Sequence[dict[str, Any]],
     fund_code: str,
     holding_codes: Sequence[str],
     month: str,
+    *,
+    start: str | None = None,
+    end: str | None = None,
 ) -> tuple[list[EventItem], int]:
     """按四条门槛过滤并去重。返回 (保留事件, 丢弃条数)。
 
     丢弃条数必须展示给用户，让“少展示”本身可被检查。
+
+    时间门槛（第三条）有两种模式：
+
+    - **不传 `start` / `end`**（默认）：要求 `date` 落在 `month` 内。
+      归因事件卡走这条路径，行为与 v0.5 完全一致。
+    - **传了 `start` / `end`**：要求 `start <= date <= end`。
+      异动检测用它拉 1 年 / 1 季度的跨窗口公告（v0.6）。
+
+    ISO 日期字符串可以直接字典序比较，不必转成 date 对象。
     """
     allowed = {str(fund_code).zfill(6)} | {str(c).zfill(6) for c in holding_codes}
     seen: set[tuple[str, str, str]] = set()
     kept: list[EventItem] = []
     dropped = 0
+    windowed = start is not None and end is not None
 
     for raw in events:
         title = str(raw.get("title") or "").strip()
@@ -89,7 +106,8 @@ def filter_events(
         code = str(raw.get("related_code") or raw.get("code") or "").zfill(6)
         date = str(raw.get("date") or "").strip()
 
-        if not title or not _is_http(url) or not date.startswith(month) or code not in allowed:
+        in_window = (start <= date <= end) if windowed else date.startswith(month)
+        if not title or not _is_http(url) or not in_window or code not in allowed:
             dropped += 1
             continue
 

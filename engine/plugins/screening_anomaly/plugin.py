@@ -1,23 +1,67 @@
-"""异动检测插件（占位）。"""
+"""异动清单插件。
+
+按来源类型分三级窗口检测（v0.6 方案 A）：价格 1 月、行业 1 季度、公告 1 年。
+数据全部来自 `ctx.data`，本插件不发起任何请求。
+
+缺数据时降级说明原因，不返回空 `data` 假装成功——「没有检测到」和
+「没检测」是两件事，说明里必须能区分。
+"""
 
 from __future__ import annotations
 
+from dataclasses import asdict
+
+from engine.attribution.events import DISCLAIMER
 from engine.runtime import AlgorithmPlugin, PluginContext, PluginResult
+from engine.screening import detect_anomalies
 
 
 def run(ctx: PluginContext) -> PluginResult:
-    return PluginResult.stub("异动检测尚未接入：需个股行情与行业指数")
+    holdings = ctx.data.get("holdings") or []
+    codes = [str(row.get("code", "")).zfill(6) for row in holdings if row.get("code")]
+    names = {
+        str(row.get("code", "")).zfill(6): str(row.get("name", ""))
+        for row in holdings
+        if row.get("code")
+    }
+
+    found, notes = detect_anomalies(
+        quotes=ctx.data.get("quotes") or None,
+        names=names,
+        industry_map=ctx.data.get("industry_map") or None,
+        industry_bars=ctx.data.get("industry_bars") or None,
+        notices=ctx.data.get("events_yearly") or None,
+        fund_code=str(ctx.fund.get("code", "")),
+        holding_codes=codes,
+    )
+
+    if not found:
+        # 没有异动不等于检测失败：说明里已经写了各类的检测情况
+        return PluginResult(
+            status="ready",
+            data={"anomalies": [], "count": 0},
+            notes=(*notes, "本期未检出异动"),
+        )
+
+    return PluginResult(
+        status="ready",
+        data={
+            "anomalies": [asdict(item) for item in found],
+            "count": len(found),
+        },
+        notes=(*notes, DISCLAIMER),
+    )
 
 
 PLUGIN = AlgorithmPlugin(
     id="screening.anomaly",
     title="异动清单",
     run=run,
-    version="0.1.0",
-    status="stub",
-    description="按价格、量能、相对、行业四类规则筛选本月异动",
-    inputs="quotes{code: [{date, close, amount}]}, rule{price_move_pct, volume_ratio, ...}",
-    outputs="Anomaly[{code, name, date, kind, value, note}]",
-    owner="待认领",
+    version="0.6.0",
+    status="ready",
+    description="按价格（1 月）、行业（1 季度）、公告（1 年）三级窗口筛选异动",
+    inputs="quotes / industry_map / industry_bars / events_yearly / holdings",
+    outputs="Anomaly[{code, name, date, kind, value, note, window, source, url}]",
+    owner="Ramon",
     tags=("screening",),
 )

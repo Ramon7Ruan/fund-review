@@ -1,27 +1,262 @@
-"""异动检测实现。
+"""异动检测实现（v0.6 方案 A）。
 
-v0.1 为占位：接口已固定，规则实现由插件接入。
+三类检测器，各自对应一个检测窗口：
+
+| 检测器 | 对象 | 窗口 | 数据源 |
+|---|---|---|---|
+| 价格 | 持仓个股单日涨跌 | `1m` | `quotes` |
+| 行业 | 持仓占比靠前行业 | `1q` | `industry_bars` |
+| 公告 | 持仓个股 + 基金自身 | `1y` | `events_yearly` |
+
+**时限分级按来源类型，不按语义重要度**——政策法规、行业技术突破没有结构化数据源，
+且按重要度排序会触碰归因口径的禁止条款。
+
+所有输入都是可选的：缺哪类数据就跳过哪类检测，并在返回的说明里点名，
+不因为缺一类数据整体失败。
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import Any
 
+from engine.attribution.events import source_of
+from engine.screening.notice_rules import keep_notice
 from engine.screening.types import Anomaly, AnomalyRule
 
 
-def detect_anomalies(
-    quotes: Mapping[str, Sequence[Mapping[str, object]]],
-    rule: AnomalyRule | None = None,
-) -> tuple[Anomaly, ...]:
-    """按规则筛选异动。
+def _bars_of(series: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """只留下日期与收盘价都合法的记录，按日期升序。"""
+    rows = [
+        row
+        for row in series
+        if isinstance(row, Mapping)
+        and isinstance(row.get("date"), str)
+        and isinstance(row.get("close"), (int, float))
+    ]
+    rows.sort(key=lambda row: str(row["date"]))
+    return rows
 
-    参数：
-        quotes: 键为标的代码，值为按日期升序的行情记录（至少含 date/close/amount）。
-        rule: 阈值，缺省使用 AnomalyRule 默认值。
 
-    说明：
-        价格、量能、相对、行业四类规则由接入方实现。
-        本函数在 v0.1 只保证接口稳定。
+def _detect_price(
+    quotes: Mapping[str, Sequence[Mapping[str, Any]]],
+    names: Mapping[str, str],
+    rule: AnomalyRule,
+) -> tuple[list[Anomaly], list[str]]:
+    """持仓个股当月单日涨跌超过阈值。
+
+    `value` 是单日涨跌幅（小数）。行情为不复权口径，除权除息日会被算进来——
+    这一点写进 `note`，不假装已复权。
     """
-    raise NotImplementedError("异动检测尚未接入，见 engine/screening/_template.py")
+    found: list[Anomaly] = []
+    for code, series in quotes.items():
+        rows = _bars_of(series)
+        if len(rows) < 2:
+            continue
+        name = names.get(code) or code
+        for previous, current in zip(rows, rows[1:], strict=False):
+            base = float(previous["close"])
+            if base <= 0:
+                continue
+            move = float(current["close"]) / base - 1.0
+            if abs(move) < rule.price_move_pct:
+                continue
+            found.append(
+                Anomaly(
+                    code=code,
+                    name=name,
+                    date=str(current["date"]),
+                    kind="price",
+                    value=round(move, 8),
+                    note=f"单日涨跌 {move:+.2%}（行情为不复权口径）",
+                    window="1m",
+                )
+            )
+    notes = [f"价格异动：单日涨跌绝对值 ≥ {rule.price_move_pct:.0%}，共 {len(found)} 条"]
+    return found, notes
+
+
+def _detect_industry(
+    industry_bars: Mapping[str, Sequence[Mapping[str, Any]]],
+    weights: Mapping[str, float],
+    rule: AnomalyRule,
+) -> tuple[list[Anomaly], list[str]]:
+    """行业季度涨跌超过阈值的进入清单，排名写进 `note` 供参考。
+
+    **只用阈值触发，不用排名**。持仓涉及的行业通常只有 4–6 个，
+    在这么少的样本里「排名前/后 3」几乎等于全报，失去筛选意义。
+    排名仍然给出，让用户知道这个行业在持仓行业里是强还是弱。
+    """
+    rows: list[tuple[str, float]] = []
+    for industry, series in industry_bars.items():
+        bars = _bars_of(series)
+        if len(bars) < 2:
+            continue
+        base = float(bars[0]["close"])
+        if base <= 0:
+            continue
+        rows.append((industry, float(bars[-1]["close"]) / base - 1.0))
+
+    if not rows:
+        return [], ["行业异动：没有可用的行业日线"]
+
+    rows.sort(key=lambda item: item[1], reverse=True)
+    ranks = {industry: index + 1 for index, (industry, _) in enumerate(rows)}
+
+    found: list[Anomaly] = []
+    for industry, move in rows:
+        if abs(move) < rule.industry_move_pct:
+            continue
+        found.append(
+            Anomaly(
+                code=industry,
+                name=industry,
+                date="",
+                kind="industry",
+                value=round(move, 8),
+                note=f"季度涨跌 {move:+.2%}；在 {len(rows)} 个持仓行业中排名第 {ranks[industry]}",
+                window="1q",
+            )
+        )
+
+    notes = [
+        f"行业异动：季度涨跌绝对值 ≥ {rule.industry_move_pct:.0%}，共 {len(found)} 条"
+        f"（参与排名 {len(rows)} 个持仓行业）"
+    ]
+    if weights:
+        held = "、".join(sorted(weights, key=lambda k: -weights[k])[:5])
+        notes.append(f"组合持仓行业：{held}")
+    return found, notes
+
+
+def _detect_notice(
+    notices: Sequence[Mapping[str, Any]],
+    allowed: set[str],
+    names: Mapping[str, str],
+    rule: AnomalyRule,
+) -> tuple[list[Anomaly], list[str]]:
+    """个股与基金公告，按标题关键词筛选，每只标的限量。
+
+    可溯源是硬要求：没有 http(s) 原文链接的条目直接丢弃，不进清单。
+    丢弃条数写进说明，让「少展示」本身可被检查。
+    """
+    grouped: dict[str, list[Anomaly]] = {}
+    dropped_untraceable = 0
+    dropped_routine = 0
+    dropped_unrelated = 0
+
+    for raw in notices:
+        title = str(raw.get("title") or "").strip()
+        url = str(raw.get("url") or "").strip()
+        code = str(raw.get("related_code") or raw.get("code") or "").zfill(6)
+        date = str(raw.get("date") or "").strip()
+        if not title or not date:
+            continue
+        if code not in allowed:
+            dropped_unrelated += 1
+            continue
+        if not (url.startswith("http://") or url.startswith("https://")):
+            dropped_untraceable += 1
+            continue
+        if not keep_notice(title):
+            dropped_routine += 1
+            continue
+        grouped.setdefault(code, []).append(
+            Anomaly(
+                code=code,
+                name=names.get(code) or str(raw.get("name") or code),
+                date=date,
+                kind="notice",
+                value=0.0,
+                note=title,
+                window="1y",
+                # 原始公告常不带来源名，按 URL 推断（与归因事件卡同一套规则）
+                source=str(raw.get("source") or source_of(url)),
+                url=url,
+            )
+        )
+
+    found: list[Anomaly] = []
+    for items in grouped.values():
+        # 按日期倒序保留最近的 N 条，不按「重要程度」排序（口径禁止）
+        items.sort(key=lambda item: (item.date, item.note), reverse=True)
+        found.extend(items[: rule.notice_max_per_code])
+
+    found.sort(key=lambda item: (item.date, item.code), reverse=True)
+    truncated = max(0, len(found) - rule.notice_max_total)
+    found = found[: rule.notice_max_total]
+    notes = [
+        f"公告异动：近 1 年按标题关键词筛选，每只标的最多 {rule.notice_max_per_code} 条，"
+        f"共 {len(found)} 条"
+    ]
+    if truncated:
+        notes.append(f"另有 {truncated} 条较早公告未展示（总量上限 {rule.notice_max_total}）")
+    if dropped_routine:
+        notes.append(f"{dropped_routine} 条例行公告未展示（关键词排除）")
+    if dropped_untraceable:
+        notes.append(f"{dropped_untraceable} 条来源不可核验，未展示")
+    if dropped_unrelated:
+        notes.append(f"{dropped_unrelated} 条与持仓无关，未展示")
+    return found, notes
+
+
+def detect_anomalies(
+    quotes: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+    rule: AnomalyRule | None = None,
+    *,
+    names: Mapping[str, str] | None = None,
+    industry_map: Mapping[str, str] | None = None,
+    industry_bars: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+    notices: Sequence[Mapping[str, Any]] | None = None,
+    fund_code: str = "",
+    holding_codes: Sequence[str] | None = None,
+) -> tuple[tuple[Anomaly, ...], tuple[str, ...]]:
+    """按规则筛选异动。返回 `(异动记录, 口径说明)`。
+
+    参数全部可选：缺哪类数据就跳过哪类检测，并在说明里点名，
+    不因为缺一类数据整体抛错。
+
+    - `quotes`：`{code: [DailyBar]}`，当月日线
+    - `names`：`{code: 名称}`，行情记录里没有名称时用
+    - `industry_map`：`{code: industry}`，把持仓归到行业
+    - `industry_bars`：`{industry: [{date, close}]}`，季度窗口的行业日线
+    - `notices`：近 1 年公告原始记录
+    - `fund_code` / `holding_codes`：判定公告「直接相关」的范围
+
+    `volume` / `relative` 两类规则本轮不实现（见开发计划 §1.2）。
+    """
+    active = rule or AnomalyRule()
+    name_map = dict(names or {})
+    found: list[Anomaly] = []
+    notes: list[str] = []
+
+    if quotes:
+        price_hits, price_notes = _detect_price(quotes, name_map, active)
+        found.extend(price_hits)
+        notes.extend(price_notes)
+    else:
+        notes.append("价格异动：没有个股行情数据，未检测")
+
+    if industry_bars:
+        # 持仓按行业计数，作为「哪些行业对组合重要」的近似权重
+        weights: dict[str, float] = {}
+        for industry in (industry_map or {}).values():
+            if industry:
+                weights[industry] = weights.get(industry, 0.0) + 1.0
+        industry_hits, industry_notes = _detect_industry(industry_bars, weights, active)
+        found.extend(industry_hits)
+        notes.extend(industry_notes)
+    else:
+        notes.append("行业异动：没有行业日线数据，未检测")
+
+    if notices:
+        allowed = {str(fund_code).zfill(6)} if fund_code else set()
+        allowed |= {str(code).zfill(6) for code in (holding_codes or [])}
+        notice_hits, notice_notes = _detect_notice(notices, allowed, name_map, active)
+        found.extend(notice_hits)
+        notes.extend(notice_notes)
+    else:
+        notes.append("公告异动：没有公告数据，未检测")
+
+    notes.append("量能与相对异动本轮未实现")
+    return tuple(found), tuple(notes)

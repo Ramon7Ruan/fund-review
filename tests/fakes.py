@@ -140,32 +140,64 @@ class FakeService:
             "adjust": "none",
         }
 
-    def get_events(self, fund_code, holding_codes, month: str) -> tuple[list[dict], dict]:
+    def get_industry_bars(
+        self, industries, start: str, end: str
+    ) -> tuple[dict[str, list[dict]], dict]:
+        names = list(industries) if industries is not None else ["食品饮料"]
+        # 两条即可满足「首末算涨跌」的下限；日期落在请求区间内
+        bars = {
+            name: [
+                {"date": start, "close": 1.0},
+                {"date": end, "close": 1.02},
+            ]
+            for name in names
+        }
+        return bars, {
+            "source": "fake",
+            "sources": {name: "fake" for name in names},
+            "count": len(bars),
+            "missing": [],
+            "start": start,
+            "end": end,
+            "adjust": "none",
+        }
+
+    def get_events(
+        self, fund_code, holding_codes, month: str, *, window: str = "1m"
+    ) -> tuple[list[dict], dict]:
+        # 1y 窗口下把日期放在窗口起点，验证调用方没有把它当「当月」用
+        date = f"{month}-28" if window == "1m" else "2026-01-15"
         return (
             [
                 {
                     "code": "600519",
                     "title": "贵州茅台:2026年第三季度报告",
-                    "date": f"{month}-28",
+                    "date": date,
                     "url": "https://data.eastmoney.com/notices/detail/600519/x.html",
                     "event_type": "stock_notice",
                 },
                 {
                     "code": "000001",
                     "title": "与持仓无关的公告",
-                    "date": f"{month}-28",
+                    "date": date,
                     "url": "https://data.eastmoney.com/notices/detail/000001/y.html",
                     "event_type": "stock_notice",
                 },
                 {
                     "code": "600519",
                     "title": "缺少原文链接的公告",
-                    "date": f"{month}-28",
+                    "date": date,
                     "url": "",
                     "event_type": "stock_notice",
                 },
             ],
-            {"source": "fake", "cached": False, "count": 3, "missing": []},
+            {
+                "source": "fake",
+                "cached": False,
+                "count": 3,
+                "missing": [],
+                "window": window,
+            },
         )
 
 
