@@ -26,7 +26,9 @@
 
 body {
   margin: 0;
-  background-color: #f8fafc;
+  /* 背景由 PeonyBackdrop 的粉色渐变提供，这里保持透明；
+     保留一个接近渐变起点的底色，避免背景层未渲染时白屏。 */
+  background-color: #fff5f5;
   color: #0f172a;
   font-family:
     -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;

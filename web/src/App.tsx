@@ -1,5 +1,6 @@
 import { NavLink, Route, Routes } from "react-router-dom";
 
+import { PeonyBackdrop } from "./components/PeonyBackdrop";
 import { HomePage } from "./pages/HomePage";
 import { PluginsPage } from "./pages/PluginsPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
@@ -13,7 +14,8 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
 export default function App() {
   return (
     <div className="min-h-screen">
-      <header className="border-b border-ink-100 bg-white">
+      <PeonyBackdrop />
+      <header className="border-b border-ink-100 bg-white/80 backdrop-blur-sm">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-6 py-3">
           <div className="flex items-baseline gap-2">
             <span className="text-base font-semibold text-ink-900">fund-review</span>
