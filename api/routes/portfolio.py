@@ -18,7 +18,13 @@ from api.report import render_portfolio
 from api.schemas import PortfolioRequest, PortfolioResponse
 from data_pipeline.service import DataService, window_bounds
 from data_pipeline.sources.akshare_source import SourceUnavailable
-from engine.portfolio import compute_portfolio_exposure
+from engine.portfolio import (
+    build_attribution,
+    build_holdings_detail,
+    compute_portfolio_exposure,
+    penetrate_portfolio,
+)
+from engine.portfolio.momentum import compute_momentum
 from engine.returns import compute_portfolio_curve, compute_portfolio_return
 from engine.screening import detect_anomalies
 
@@ -204,6 +210,75 @@ def _build_exposure(
     return _exposure_payload(exposure)
 
 
+def _build_penetration(
+    weights: dict[str, float],
+    holdings_map: dict[str, list[dict]],
+    quarters: dict[str, str],
+    industry_map: dict[str, str],
+    stock_codes: list[str],
+    month: str,
+    curve: dict[str, Any] | None,
+    result: Any,
+    unavailable: set[str],
+    service: DataService,
+    errors: list[str],
+    meta: dict[str, Any],
+) -> Any:
+    """跑一次穿透。收益拆解与持仓明细共用这个结果。
+
+    组合接口此前**没有取行业指数收益**（暴露只用持仓自带的 industry 字段），
+    而拆解的「行业部分」与「个股超额」需要它，所以在这里补一次。
+    """
+    if not stock_codes:
+        return None
+
+    from engine.portfolio import penetrate_portfolio
+
+    quotes: dict[str, list[dict]] = {}
+    try:
+        quotes, quotes_meta = service.get_quotes(stock_codes, month)
+        errors.extend(quotes_meta.get("missing", []) or [])
+    except SourceUnavailable as exc:
+        errors.append(f"个股行情不可用，拆解不可算：{exc}")
+        return None
+
+    industry_returns: dict[str, float] = {}
+    industries = sorted({value for value in industry_map.values() if value})
+    if industries:
+        try:
+            industry_returns, bench_meta = service.get_industry_returns(month, industries)
+            errors.extend(bench_meta.get("missing", []) or [])
+            meta["industry_returns"] = {
+                "source": bench_meta.get("source"),
+                "count": bench_meta.get("count"),
+            }
+        except SourceUnavailable as exc:
+            # 行业收益拿不到只影响「超额」，贡献仍可算
+            errors.append(f"行业指数收益不可用，个股超额不可算：{exc}")
+
+    # 个股收益必须与组合曲线同区间，否则贡献与 total_return 不可比
+    start = str((curve or {}).get("start") or "")
+    end = str((curve or {}).get("end") or "")
+    if curve is None:
+        start, end = window_bounds(month, "1m")
+
+    try:
+        return penetrate_portfolio(
+            weights,
+            holdings_map,
+            quotes,
+            industry_map,
+            industry_returns,
+            start=start,
+            end=end,
+            quarters=quarters,
+            unavailable=unavailable,
+        )
+    except ValueError as exc:
+        errors.append(f"持仓穿透失败：{exc}")
+        return None
+
+
 def _build_anomalies(
     stock_codes: list[str],
     holdings_map: dict[str, list[dict]],
@@ -339,8 +414,11 @@ def portfolio_review(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     notes.extend(result.notes)
+    # momentum 依赖曲线，所以请求 momentum 时也要算曲线（算完只在请求 curve 时返回）。
+    # 不这么做的话，单独要 momentum 会拿到 null，像是算法坏了。
     curve: dict[str, Any] | None = None
-    if "curve" in include:
+    momentum: dict[str, Any] | None = None
+    if "curve" in include or "momentum" in include:
         try:
             curve_result = compute_portfolio_curve(
                 weights, index_map, payload.month, total_return=result.total_return
@@ -349,13 +427,26 @@ def portfolio_review(
             # 曲线与收益对不上是算法问题，明确报错，不给一条画错的线
             errors.append(f"组合曲线不可用：{exc}")
         else:
-            curve = _curve_payload(curve_result)
             notes.extend(curve_result.notes)
+            if "curve" in include:
+                curve = _curve_payload(curve_result)
+            if "momentum" in include:
+                points = [{"date": point.date, "index": point.index} for point in curve_result.points]
+                momentum = compute_momentum(points)
 
     exposure: dict[str, Any] | None = None
     anomalies: dict[str, Any] | None = None
-    # 暴露与异动都要持仓与行业映射：抓一次共用，不各抓一遍
-    if "exposure" in include or "anomalies" in include:
+    attribution: dict[str, Any] | None = None
+    holdings_detail: dict[str, Any] | None = None
+
+    need_holdings = (
+        "exposure" in include
+        or "anomalies" in include
+        or "attribution" in include
+        or "holdings_detail" in include
+    )
+    # 暴露、异动、拆解、明细都要持仓与行业映射：抓一次共用，不各抓一遍
+    if need_holdings:
         unavailable = {item.fund_code for item in result.contributions if not item.available}
         holdings_map, quarters, industry_map, stock_codes = _fetch_holdings_and_industry(
             codes, payload.month, service, errors, meta
@@ -380,6 +471,29 @@ def portfolio_review(
                 service,
                 errors,
             )
+
+        # 拆解与明细共用同一份穿透结果（v0.8）：只是排序不同，不各算一遍
+        if "attribution" in include or "holdings_detail" in include:
+            penetrated = _build_penetration(
+                weights,
+                holdings_map,
+                quarters,
+                industry_map,
+                stock_codes,
+                payload.month,
+                curve,
+                result,
+                unavailable,
+                service,
+                errors,
+                meta,
+            )
+            if penetrated is not None:
+                if "attribution" in include:
+                    attribution, attr_errors = build_attribution(penetrated, result.total_return)
+                    errors.extend(attr_errors)
+                if "holdings_detail" in include:
+                    holdings_detail = build_holdings_detail(penetrated)
 
     notes.append(
         f"串行抓取完成 {fetch_meta['completed']}/{fetch_meta['requested']}，"
@@ -410,6 +524,9 @@ def portfolio_review(
         curve=curve,
         exposure=exposure,
         anomalies=anomalies,
+        attribution=attribution,
+        holdings_detail=holdings_detail,
+        momentum=momentum,
     )
 
 

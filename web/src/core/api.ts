@@ -99,7 +99,9 @@ export interface PortfolioRequest {
   weights?: Record<string, number>;
   amounts?: Record<string, number>;
   cash?: number;
-  include?: Array<"returns" | "curve" | "exposure" | "anomalies">;
+  include?: Array<
+    "returns" | "curve" | "exposure" | "anomalies" | "attribution" | "holdings_detail" | "momentum"
+  >;
 }
 
 export interface PortfolioContribution {
@@ -172,6 +174,66 @@ export interface PortfolioAnomalies {
   notes: string[];
 }
 
+/** 穿透后的个股持仓（v0.8）。同一只股票被多只基金持有时合并成一条，sources 列出各来源。 */
+export interface PenetratedPosition {
+  code: string;
+  name: string;
+  industry: string;
+  /** 穿透权重 = Σ(基金组合权重 × 基金内权重) */
+  pen_weight: number;
+  period_return: number | null;
+  /** 对组合的贡献 = pen_weight × period_return */
+  contribution: number | null;
+  industry_return: number | null;
+  industry_part: number | null;
+  /** 个股超额 = contribution − industry_part */
+  excess: number | null;
+  available: boolean;
+  quarter: string;
+  note: string;
+  sources: { fund_code: string; weight_in_fund: number; fund_weight: number }[];
+}
+
+export interface PortfolioAttribution {
+  method: string;
+  total_return: number;
+  total_contribution: number;
+  residual_return: number;
+  reconcile_gap: number;
+  reconciled: boolean;
+  coverage: number;
+  uncovered: number;
+  stock_count: number;
+  fund_count: number;
+  shown_count: number;
+  hidden_count: number;
+  items: PenetratedPosition[];
+  industries: { industry: string; weight: number; contribution: number }[];
+  unavailable_items: PenetratedPosition[];
+  quarter_mix: Record<string, number>;
+  notes: string[];
+}
+
+export interface PortfolioHoldingsDetail {
+  items: PenetratedPosition[];
+  stock_count: number;
+  fund_count: number;
+  coverage: number;
+  uncovered: number;
+  quarter_mix: Record<string, number>;
+  notes: string[];
+}
+
+export interface PortfolioMomentum {
+  trading_days: number;
+  up_days: number;
+  down_days: number;
+  flat_days: number;
+  up_ratio: number;
+  best_day: { date: string; return: number };
+  worst_day: { date: string; return: number };
+}
+
 export interface PortfolioResponse {
   month: string;
   status: string;
@@ -188,6 +250,9 @@ export interface PortfolioResponse {
   exposure: PortfolioExposure | null;
   /** 只有 include 里要了 anomalies 才返回；null 表示「没要」而非「算不出来」 */
   anomalies: PortfolioAnomalies | null;
+  attribution: PortfolioAttribution | null;
+  holdings_detail: PortfolioHoldingsDetail | null;
+  momentum: PortfolioMomentum | null;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

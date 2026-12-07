@@ -98,6 +98,9 @@ const SNAPSHOT: PortfolioResponse = {
     notes: ["行业暴露为最近一期披露持仓口径，不等于实时持仓"],
   },
   anomalies: null,
+  attribution: null,
+  holdings_detail: null,
+  momentum: null,
 };
 
 function fillPortfolio() {

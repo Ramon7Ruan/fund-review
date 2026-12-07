@@ -15,7 +15,10 @@ import type { PortfolioResponse } from "../../core/api";
 import type { ReviewTerm } from "../../core/reviewTerms";
 
 import { ContributionTable } from "./ContributionTable";
+import { AttributionPanel } from "./AttributionPanel";
 import { CurvePanel } from "./CurvePanel";
+import { HoldingsDetail } from "./HoldingsDetail";
+import { MomentumCard } from "./MomentumCard";
 import { ExposurePanel } from "./ExposurePanel";
 import { num, pct, toneOf, TONE_CLASS } from "./format";
 import { PortfolioExport } from "./PortfolioExport";
@@ -175,7 +178,7 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
       )}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <section className="card space-y-4" aria-labelledby="portfolio-summary">
             <h2 id="portfolio-summary" className="type-h2 text-ink-900">
               组合概览
@@ -217,7 +220,10 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
           </section>
         </div>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
+          {/* 动量摘要放在净值曲线之前：先看「波动如何」，再看「净值怎么走」 */}
+          <MomentumCard momentum={data.momentum} />
+
           <Card
             title="净值与回撤"
             labelledBy="portfolio-curve-heading"
@@ -273,6 +279,12 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
               totalReturn={data.total_return}
             />
           </Card>
+
+          {/* v0.8：穿透到个股的收益拆解与持仓明细。共用后端同一份穿透结果，
+              拆解按贡献排、明细按权重排，不重复展示同一批数字。 */}
+          <AttributionPanel data={data.attribution} />
+
+          <HoldingsDetail data={data.holdings_detail} />
 
           <Card
             title="行业暴露"

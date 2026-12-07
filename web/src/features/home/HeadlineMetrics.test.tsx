@@ -29,6 +29,9 @@ function snapshot(overrides: Partial<PortfolioResponse> = {}): PortfolioResponse
     },
     exposure: null,
     anomalies: null,
+    attribution: null,
+    holdings_detail: null,
+    momentum: null,
     ...overrides,
   };
 }

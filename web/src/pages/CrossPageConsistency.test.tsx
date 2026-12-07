@@ -64,6 +64,9 @@ const SNAPSHOT: PortfolioResponse = {
     notes: [],
   },
   anomalies: null,
+  attribution: null,
+  holdings_detail: null,
+  momentum: null,
 };
 
 function fillAndSubmit(submitLabel: string) {

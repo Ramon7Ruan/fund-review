@@ -79,7 +79,7 @@ class PortfolioRequest(BaseModel):
 
     def normalized_include(self) -> list[str]:
         """校验 include；空数组等价于 ['returns']。"""
-        allowed = {"returns", "curve", "exposure", "anomalies"}
+        allowed = {"returns", "curve", "exposure", "anomalies", "attribution", "holdings_detail", "momentum"}
         include = self.include or ["returns"]
         unknown = [item for item in include if item not in allowed]
         if unknown:
@@ -105,6 +105,13 @@ class PortfolioResponse(BaseModel):
     # 组合异动清单（v0.7）。结构与单基金插件一致：{items, count, notes}。
     # 依赖 exposure 的持仓数据，include 里要 anomalies 时会一并取持仓。
     anomalies: dict[str, Any] | None = None
+    # ---------- v0.8 组合分析能力补足 ----------
+    # 收益拆解（穿透到个股）。与 holdings_detail 共用同一份穿透结果，不各算一遍。
+    attribution: dict[str, Any] | None = None
+    # 持仓明细（穿透权重，按权重排）。是 attribution 的另一个视图。
+    holdings_detail: dict[str, Any] | None = None
+    # 动量摘要（涨跌天数与极值）。只依赖 curve。
+    momentum: dict[str, Any] | None = None
 
 
 class PluginResultPayload(BaseModel):

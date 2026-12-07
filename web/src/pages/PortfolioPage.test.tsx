@@ -207,6 +207,9 @@ describe("组合分析页接收首页带过来的持仓", () => {
       curve: null,
       exposure: null,
       anomalies: null,
+      attribution: null,
+      holdings_detail: null,
+      momentum: null,
     });
     render(
       <MemoryRouter

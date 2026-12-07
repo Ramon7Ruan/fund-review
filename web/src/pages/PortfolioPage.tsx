@@ -50,12 +50,9 @@ export function PortfolioPage() {
    */
   async function load(draft: PortfolioDraft) {
     setAnalysis({ status: "loading" });
-    const include: Array<"returns" | "curve" | "exposure" | "anomalies"> = [
-      "returns",
-      "curve",
-      "exposure",
-      "anomalies",
-    ];
+    const include: Array<
+      "returns" | "curve" | "exposure" | "anomalies" | "attribution" | "holdings_detail" | "momentum"
+    > = ["returns", "curve", "exposure", "anomalies", "attribution", "holdings_detail", "momentum"];
     try {
       const data = await api.portfolio(
         "weights" in draft
