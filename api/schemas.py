@@ -79,7 +79,15 @@ class PortfolioRequest(BaseModel):
 
     def normalized_include(self) -> list[str]:
         """校验 include；空数组等价于 ['returns']。"""
-        allowed = {"returns", "curve", "exposure", "anomalies", "attribution", "holdings_detail", "momentum"}
+        allowed = {
+            "returns",
+            "curve",
+            "exposure",
+            "anomalies",
+            "attribution",
+            "holdings_detail",
+            "momentum",
+        }
         include = self.include or ["returns"]
         unknown = [item for item in include if item not in allowed]
         if unknown:

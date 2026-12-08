@@ -35,6 +35,8 @@ const data = (overrides: Partial<PortfolioAttribution> = {}): PortfolioAttributi
   residual_return: 0.011657,
   reconcile_gap: 0,
   reconciled: true,
+  coverage_ok: true,
+  coverage_floor: 0.6,
   coverage: 0.79056,
   uncovered: 0.20944,
   stock_count: 37,
@@ -55,23 +57,42 @@ describe("组合收益拆解", () => {
     expect(screen.getByText(/没有拿到收益拆解/)).toBeVisible();
   });
 
-  it("四个指标齐全：收益、分项合计、残差、对账", () => {
+  it("四个指标齐全：收益、分项合计、残差、未解释占比", () => {
     render(<AttributionPanel data={data()} />);
     expect(screen.getByText("组合收益")).toBeVisible();
     expect(screen.getByText("分项合计")).toBeVisible();
     expect(screen.getByText("残差")).toBeVisible();
-    expect(screen.getByText("对账")).toBeVisible();
-    expect(screen.getByText(/通过/)).toBeVisible();
+    expect(screen.getByText("未解释占比")).toBeVisible();
   });
 
-  it("对账通过时标记为绿色", () => {
+  it("未解释占比按 |残差| ÷ |收益| 显示", () => {
     render(<AttributionPanel data={data()} />);
-    expect(screen.getByText(/通过/)).toHaveClass("text-emerald-700");
+    // 残差 1.1657% ÷ 收益 2.4851% ≈ 47%
+    expect(screen.getByText("47%")).toBeVisible();
   });
 
-  it("对账不通过时标记为橙色", () => {
-    render(<AttributionPanel data={data({ reconciled: false, reconcile_gap: 0.001 })} />);
-    expect(screen.getByText(/偏差/)).toHaveClass("text-amber-700");
+  it("未解释占比过半时标黄，提示拆解不可尽信", () => {
+    render(<AttributionPanel data={data({ residual_return: 0.02, total_return: 0.024851 })} />);
+    const cell = screen.getByText("80%");
+    expect(cell).toHaveClass("text-amber-700");
+  });
+
+  it("组合收益为 0 时占比给占位而不是 NaN", () => {
+    render(<AttributionPanel data={data({ total_return: 0, residual_return: 0 })} />);
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+    expect(screen.getByText("—")).toBeVisible();
+  });
+
+  it("覆盖率不足时打「覆盖不足」标记，不给绿勾", () => {
+    render(
+      <AttributionPanel
+        data={data({ coverage_ok: false, reconciled: false, coverage: 0.1, uncovered: 0.9 })}
+      />,
+    );
+    const chip = screen.getByText("覆盖不足");
+    expect(chip).toHaveClass("text-amber-700");
+    // 旧的「对账通过」绿勾必须消失：那个等式恒成立，绿勾是假的
+    expect(screen.queryByText(/^通过$/)).not.toBeInTheDocument();
   });
 
   it("表格展示穿透权重、收益、贡献与超额", () => {

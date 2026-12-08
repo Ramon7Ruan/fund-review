@@ -224,6 +224,11 @@ export function AttributionPanel({ data }: { data: PortfolioAttribution | null }
 
   const points = flowPoints(data);
   const rows = expanded ? data.items : data.items.slice(0, TABLE_PREVIEW);
+  // 未解释占比：|残差| ÷ |组合收益|。组合收益为 0 时这个比值没有意义，给占位。
+  const unexplained =
+    data.total_return === 0
+      ? null
+      : Math.abs(data.residual_return) / Math.abs(data.total_return);
 
   return (
     <section className="card space-y-4" aria-labelledby="portfolio-attribution">
@@ -231,8 +236,16 @@ export function AttributionPanel({ data }: { data: PortfolioAttribution | null }
         <h2 id="portfolio-attribution" className="type-h2 text-ink-900">
           收益拆解（穿透）
         </h2>
-        <p className="type-caption text-ink-600">
-          {data.stock_count} 只个股 · 覆盖披露权重 <b className="num">{pct(data.coverage)}</b>
+        <p className="flex flex-wrap items-center gap-2 type-caption text-ink-600">
+          <span>
+            {data.stock_count} 只个股 · 覆盖披露权重 <b className="num">{pct(data.coverage)}</b>
+          </span>
+          {/* 覆盖率不达标时点明：拆解只看得到前十大，残差会吞掉大部分收益 */}
+          {!data.coverage_ok && (
+            <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-medium text-amber-700">
+              覆盖不足
+            </span>
+          )}
         </p>
       </div>
 
@@ -254,17 +267,14 @@ export function AttributionPanel({ data }: { data: PortfolioAttribution | null }
           </dd>
         </div>
         <div>
-          <dt className="label">对账</dt>
-          <dd className="mt-1">
-            <span
-              className={`inline-flex items-center rounded-full border px-2 py-0.5 type-caption font-medium ${
-                data.reconciled
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                  : "border-amber-200 bg-amber-50 text-amber-700"
-              }`}
-            >
-              {data.reconciled ? "通过" : "偏差"} {Math.abs(data.reconcile_gap).toExponential(1)}
-            </span>
+          <dt className="label">未解释占比</dt>
+          <dd
+            className={`num type-h3 ${
+              unexplained !== null && unexplained > 0.5 ? "text-amber-700" : "text-ink-700"
+            }`}
+            title="|残差| ÷ |组合收益|：越高说明越多收益拆不到个股"
+          >
+            {unexplained === null ? "—" : pct(unexplained, 0)}
           </dd>
         </div>
       </dl>
@@ -359,6 +369,10 @@ export function AttributionPanel({ data }: { data: PortfolioAttribution | null }
           <p>
             残差是「前十大之外」的持仓（含债券与现金）与调仓的合计。公募基金只披露前十大，
             这部分无法拆到个股，所以残差可能比前十大贡献还大——那是真实情况，不是算错。
+          </p>
+          <p>
+            残差本身是「组合收益 − 分项合计」差出来的，两者相加必然等于组合收益。
+            所以这里不拿这条等式当「对账通过」：能否采信看的是覆盖率与未解释占比。
           </p>
           <p>行情为不复权口径，除权除息日会被算进来。本表按贡献绝对值排序。</p>
           {Object.keys(data.quarter_mix).length > 1 && (

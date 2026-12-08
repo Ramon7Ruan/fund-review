@@ -37,13 +37,20 @@ def test_coverage_matches_exposure() -> None:
     """穿透权重合计必须等于行业暴露的 coverage。"""
     weights = {"110022": 0.6, "003095": 0.4}
     holdings_map = {
-        "110022": _holdings([("600519", "贵州茅台", 0.099, "食品饮料", Q), ("000333", "美的", 0.05, "家用电器", Q)]),
+        "110022": _holdings(
+            [("600519", "贵州茅台", 0.099, "食品饮料", Q), ("000333", "美的", 0.05, "家用电器", Q)]
+        ),
         "003095": _holdings([("600276", "恒瑞医药", 0.12, "医药生物", Q)]),
     }
     exposure = compute_portfolio_exposure(weights, holdings_map)
     penetrated = penetrate_portfolio(
-        weights, holdings_map, quotes={}, industry_map={}, industry_returns={},
-        start="2026-11-03", end="2026-11-28",
+        weights,
+        holdings_map,
+        quotes={},
+        industry_map={},
+        industry_returns={},
+        start="2026-11-03",
+        end="2026-11-28",
     )
     assert penetrated.coverage == pytest.approx(exposure.coverage, abs=1e-8)
     assert penetrated.uncovered == pytest.approx(exposure.uncovered, abs=1e-8)
@@ -57,8 +64,13 @@ def test_pen_weight_is_weighted_sum() -> None:
         "B": _holdings([("600519", "贵州茅台", 0.20, "食品饮料", Q)]),
     }
     penetrated = penetrate_portfolio(
-        weights, holdings_map, quotes={}, industry_map={}, industry_returns={},
-        start="2026-11-03", end="2026-11-28",
+        weights,
+        holdings_map,
+        quotes={},
+        industry_map={},
+        industry_returns={},
+        start="2026-11-03",
+        end="2026-11-28",
     )
     # 0.6×0.10 + 0.4×0.20 = 0.06 + 0.08 = 0.14
     assert penetrated.positions[0].pen_weight == pytest.approx(0.14, abs=1e-8)
@@ -72,8 +84,13 @@ def test_shared_stock_is_merged_not_duplicated() -> None:
         "B": _holdings([("600519", "贵州茅台", 0.10, "食品饮料", Q)]),
     }
     penetrated = penetrate_portfolio(
-        weights, holdings_map, quotes={}, industry_map={}, industry_returns={},
-        start="2026-11-03", end="2026-11-28",
+        weights,
+        holdings_map,
+        quotes={},
+        industry_map={},
+        industry_returns={},
+        start="2026-11-03",
+        end="2026-11-28",
     )
     assert penetrated.stock_count == 1
     assert len(penetrated.positions[0].sources) == 2
@@ -105,14 +122,21 @@ def test_missing_quote_is_kept_but_not_counted() -> None:
     """无行情的个股保留成行（用户要知道自己持有什么），但不进求和。"""
     weights = {"A": 1.0}
     holdings_map = {
-        "A": _holdings([
-            ("600519", "贵州茅台", 0.10, "食品饮料", Q),
-            ("999999", "无行情标的", 0.05, "食品饮料", Q),
-        ])
+        "A": _holdings(
+            [
+                ("600519", "贵州茅台", 0.10, "食品饮料", Q),
+                ("999999", "无行情标的", 0.05, "食品饮料", Q),
+            ]
+        )
     }
     penetrated = penetrate_portfolio(
-        weights, holdings_map, quotes=_quotes({"600519": 0.05}),
-        industry_map={}, industry_returns={}, start="2026-11-03", end="2026-11-28",
+        weights,
+        holdings_map,
+        quotes=_quotes({"600519": 0.05}),
+        industry_map={},
+        industry_returns={},
+        start="2026-11-03",
+        end="2026-11-28",
     )
     assert penetrated.stock_count == 2
     missing = [item for item in penetrated.positions if not item.available]
@@ -126,8 +150,13 @@ def test_no_industry_return_means_no_excess() -> None:
     weights = {"A": 1.0}
     holdings_map = {"A": _holdings([("600519", "贵州茅台", 0.10, "食品饮料", Q)])}
     penetrated = penetrate_portfolio(
-        weights, holdings_map, quotes=_quotes({"600519": 0.05}),
-        industry_map={}, industry_returns={}, start="2026-11-03", end="2026-11-28",
+        weights,
+        holdings_map,
+        quotes=_quotes({"600519": 0.05}),
+        industry_map={},
+        industry_returns={},
+        start="2026-11-03",
+        end="2026-11-28",
     )
     item = penetrated.positions[0]
     assert item.contribution is not None
@@ -144,8 +173,14 @@ def test_unavailable_fund_is_skipped() -> None:
         "B": _holdings([("000333", "美的", 0.20, "家用电器", Q)]),
     }
     penetrated = penetrate_portfolio(
-        weights, holdings_map, quotes={}, industry_map={}, industry_returns={},
-        start="2026-11-03", end="2026-11-28", unavailable={"B"},
+        weights,
+        holdings_map,
+        quotes={},
+        industry_map={},
+        industry_returns={},
+        start="2026-11-03",
+        end="2026-11-28",
+        unavailable={"B"},
     )
     assert all(item.code != "000333" for item in penetrated.positions)
     exposure = compute_portfolio_exposure(weights, holdings_map, unavailable={"B"})
@@ -156,14 +191,21 @@ def test_scale_when_disclosed_exceeds_one() -> None:
     """披露权重和超过 1 时按比例归一，且穿透结果仍与 exposure 一致。"""
     weights = {"A": 1.0}
     holdings_map = {
-        "A": _holdings([
-            ("600519", "贵州茅台", 0.70, "食品饮料", Q),
-            ("000333", "美的", 0.60, "家用电器", Q),
-        ])
+        "A": _holdings(
+            [
+                ("600519", "贵州茅台", 0.70, "食品饮料", Q),
+                ("000333", "美的", 0.60, "家用电器", Q),
+            ]
+        )
     }
     penetrated = penetrate_portfolio(
-        weights, holdings_map, quotes={}, industry_map={}, industry_returns={},
-        start="2026-11-03", end="2026-11-28",
+        weights,
+        holdings_map,
+        quotes={},
+        industry_map={},
+        industry_returns={},
+        start="2026-11-03",
+        end="2026-11-28",
     )
     exposure = compute_portfolio_exposure(weights, holdings_map)
     assert penetrated.coverage == pytest.approx(exposure.coverage, abs=1e-8)
@@ -178,8 +220,13 @@ def test_differing_quarters_are_flagged() -> None:
         "B": _holdings([("000333", "美的", 0.10, "家用电器", "2025年4季度股票投资明细")]),
     }
     penetrated = penetrate_portfolio(
-        weights, holdings_map, quotes={}, industry_map={}, industry_returns={},
-        start="2026-11-03", end="2026-11-28",
+        weights,
+        holdings_map,
+        quotes={},
+        industry_map={},
+        industry_returns={},
+        start="2026-11-03",
+        end="2026-11-28",
     )
     assert set(penetrated.quarter_mix) == {"2026年1季度股票投资明细", "2025年4季度股票投资明细"}
     assert any("披露期不同" in note for note in penetrated.notes)
@@ -193,8 +240,13 @@ def test_same_stock_different_quarters_is_mixed() -> None:
         "B": _holdings([("600519", "贵州茅台", 0.10, "食品饮料", "2025年4季度股票投资明细")]),
     }
     penetrated = penetrate_portfolio(
-        weights, holdings_map, quotes={}, industry_map={}, industry_returns={},
-        start="2026-11-03", end="2026-11-28",
+        weights,
+        holdings_map,
+        quotes={},
+        industry_map={},
+        industry_returns={},
+        start="2026-11-03",
+        end="2026-11-28",
     )
     assert penetrated.positions[0].quarter == "混合"
 
@@ -215,8 +267,13 @@ def test_industry_map_overrides_position_industry() -> None:
     weights = {"A": 1.0}
     holdings_map = {"A": _holdings([("600519", "贵州茅台", 0.10, "", Q)])}
     penetrated = penetrate_portfolio(
-        weights, holdings_map, quotes={}, industry_map={"600519": "食品饮料"},
-        industry_returns={}, start="2026-11-03", end="2026-11-28",
+        weights,
+        holdings_map,
+        quotes={},
+        industry_map={"600519": "食品饮料"},
+        industry_returns={},
+        start="2026-11-03",
+        end="2026-11-28",
     )
     assert penetrated.positions[0].industry == "食品饮料"
 
@@ -225,7 +282,12 @@ def test_missing_industry_goes_to_unmapped() -> None:
     weights = {"A": 1.0}
     holdings_map = {"A": _holdings([("600519", "贵州茅台", 0.10, "", Q)])}
     penetrated = penetrate_portfolio(
-        weights, holdings_map, quotes={}, industry_map={}, industry_returns={},
-        start="2026-11-03", end="2026-11-28",
+        weights,
+        holdings_map,
+        quotes={},
+        industry_map={},
+        industry_returns={},
+        start="2026-11-03",
+        end="2026-11-28",
     )
     assert penetrated.positions[0].industry == "未映射"

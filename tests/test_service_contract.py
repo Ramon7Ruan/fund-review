@@ -302,4 +302,3 @@ def test_fund_catalog_failure_is_swallowed_and_backed_off(tmp_path, monkeypatch)
     # 退避窗口内不重复拉 3 万条
     assert len(calls) == 1
     service.close()
-

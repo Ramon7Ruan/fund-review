@@ -1,13 +1,17 @@
 """组合收益拆解（v0.8）。
 
-把 `penetrate_portfolio` 的穿透结果组装成「收益拆解」与「持仓明细」两个视图，
-并做残差对账。
+把 `penetrate_portfolio` 的穿透结果组装成「收益拆解」与「持仓明细」两个视图。
 
 **两个视图共用一份穿透结果**——`attribution` 按贡献排（谁赚了钱），
 `holdings_detail` 按权重排（我持有什么），只是排序不同。
 
-**对账是硬约束**：`Σ contribution + residual == total_return`。
-对不上就不返回结果、写 errors——与曲线对账同一原则，宁可报错也不给一个对不上的数。
+**残差是差出来的，不是解出来的**：`residual = 组合收益 − 分项合计`。
+因此「分项 + 残差 == 组合收益」这个等式恒成立，它**不能**用来证明拆解正确。
+真正决定拆解是否可信的是覆盖率：低于 `COVERAGE_FLOOR` 时
+`reconciled` 置 `False`，并在 notes 里写明未穿透比例。
+
+（v0.8.1 修正：此前把恒等式当对账、`reconciled` 硬编码 `True`，
+覆盖率一成也会给出绿勾。详见审查报告 P1-1。）
 """
 
 from __future__ import annotations
@@ -20,8 +24,14 @@ from engine.portfolio.penetration import PenetratedPortfolio, PenetratedPosition
 #: 默认展示条数。实测两只基金穿透后 37 只，20 条能覆盖绝大部分权重。
 DEFAULT_SHOW = 20
 
-#: 对账容差：逐项 round(8) 引入的舍入，随个股数放宽，量级仍在 1e-8
+#: 覆盖率闸门：穿透权重不足六成时，残差会大于分项合计，拆解失去解释力。
+#: 这是**产品取舍**而不是数学结论——0.6 表示「至少解释六成权重才算一次像样的归因」。
+#: 改它要同步改 `docs/数据口径与契约.md`。
+COVERAGE_FLOOR = 0.6
+
+
 def _tolerance(stock_count: int) -> float:
+    """对账容差：逐项 round(8) 引入的舍入，随个股数放宽，量级仍在 1e-8。"""
     return max(1e-8, stock_count * 5e-9 + 1e-9)
 
 
@@ -75,26 +85,46 @@ def build_attribution(
 ) -> tuple[dict[str, Any] | None, list[str]]:
     """组装收益拆解。返回 `(payload, errors)`。
 
-    对账不通过时返回 `(None, errors)`——不返回一个对不上的结果。
+    三层检查，作用不同，不要混为一谈：
+
+    1. **数值健全性**：`total_return` / 偏差不是有限数（NaN、inf）时不给结果。
+    2. **组装自洽**：`分项 + 残差 == 组合收益`。注意这条**恒成立**——残差就是
+       「组合收益 − 分项合计」差出来的，所以它只能抓 payload 组装错误，
+       不能当拆解正确性的证明。
+    3. **解释力闸门**：覆盖率低于 `COVERAGE_FLOOR` 时残差会吞掉大部分收益，
+       此时 `reconciled` 置 `False` 并在 notes 里点明未穿透比例。
+
+    真正决定 `reconciled` 的是第 3 条，不是第 2 条。
     """
     errors: list[str] = []
     total_contribution = portfolio.total_contribution
+    # 残差是差出来的，不是解出来的：`residual = 组合收益 − 分项合计`。
+    # 所以下面的 `gap` 恒为 0，它只是一次算术自检。
     residual = round(total_return - total_contribution, 8)
     gap = round(total_contribution + residual - total_return, 8)
 
-    # NaN / inf 必须先拦：`abs(nan) > x` 恒为 False，会静默通过下面的容差检查
+    # ① NaN / inf 必须先拦：`abs(nan) > x` 恒为 False，会静默通过下面的容差检查
     if not math.isfinite(total_return) or not math.isfinite(gap):
-        errors.append(
-            f"收益拆解不可算：组合收益 {total_return!r} 或对账偏差 {gap!r} 不是有限数"
-        )
+        errors.append(f"收益拆解不可算：组合收益 {total_return!r} 或对账偏差 {gap!r} 不是有限数")
         return None, errors
 
+    # ② 算术自洽（近乎机器精度）。它不能证明拆解对，只能证明 payload 没组装错。
     if abs(gap) > _tolerance(portfolio.stock_count):
         errors.append(
-            f"收益拆解对账不通过：分项合计 {total_contribution:.8f} + 残差 {residual:.8f} "
+            f"收益拆解组装异常：分项合计 {total_contribution:.8f} + 残差 {residual:.8f} "
             f"与组合收益 {total_return:.8f} 相差 {gap:.2e}"
         )
         return None, errors
+
+    # ③ 解释力闸门：覆盖率不足时，残差比前十大贡献还大，绿勾是假的。
+    coverage_ok = portfolio.coverage >= COVERAGE_FLOOR
+    notes = list(portfolio.notes)
+    if not coverage_ok:
+        notes.append(
+            f"拆解覆盖率 {portfolio.coverage:.2%} 低于 {COVERAGE_FLOOR:.0%}："
+            f"未穿透的 {portfolio.uncovered:.2%} 权重拆不到个股，"
+            f"残差里含未披露持仓与期间调仓，本结果不构成完整归因"
+        )
 
     usable = sorted(portfolio.usable, key=lambda item: (-abs(item.contribution or 0), item.code))
     shown = usable[:show]
@@ -109,7 +139,10 @@ def build_attribution(
         "total_contribution": total_contribution,
         "residual_return": residual,
         "reconcile_gap": gap,
-        "reconciled": True,
+        # 只有覆盖率达标才算「可解释」。不再硬编码 True——那等于给一个空泛的绿勾。
+        "reconciled": coverage_ok,
+        "coverage_ok": coverage_ok,
+        "coverage_floor": COVERAGE_FLOOR,
         "coverage": portfolio.coverage,
         "uncovered": portfolio.uncovered,
         "stock_count": portfolio.stock_count,
@@ -120,7 +153,7 @@ def build_attribution(
         "industries": _industry_payload(portfolio),
         "unavailable_items": [_position_payload(item) for item in unavailable],
         "quarter_mix": dict(portfolio.quarter_mix),
-        "notes": list(portfolio.notes),
+        "notes": notes,
     }
     return payload, errors
 

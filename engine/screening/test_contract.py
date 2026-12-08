@@ -176,7 +176,9 @@ def test_industry_without_bars_reports_reason() -> None:
 # ---------- 公告异动 ----------
 
 
-def _notice(title: str, code: str = "600519", url: str = "https://x.com/a", date: str = "2026-06-01"):
+def _notice(
+    title: str, code: str = "600519", url: str = "https://x.com/a", date: str = "2026-06-01"
+):
     return {"title": title, "code": code, "url": url, "date": date}
 
 
@@ -216,10 +218,7 @@ def test_notice_must_relate_to_holdings() -> None:
 
 
 def test_notice_limited_per_code() -> None:
-    notices = [
-        _notice(f"关于第 {i} 次增持股份的公告", date=f"2026-0{i}-01")
-        for i in range(1, 6)
-    ]
+    notices = [_notice(f"关于第 {i} 次增持股份的公告", date=f"2026-0{i}-01") for i in range(1, 6)]
     found, _ = detect_anomalies(
         notices=notices,
         holding_codes=["600519"],
@@ -228,22 +227,6 @@ def test_notice_limited_per_code() -> None:
     assert len(found) == 2
     # 保留最近的，不按「重要程度」排序
     assert found[0].date == "2026-05-01"
-
-
-def test_notice_total_cap_applies() -> None:
-    """13 只持仓 × 3 条会撑爆卡片，总量上限按日期倒序截断。"""
-    notices = [
-        _notice(f"关于第 {i} 次增持股份的公告", code=f"60000{i}", date=f"2026-{i:02d}-01")
-        for i in range(1, 6)
-    ]
-    found, notes = detect_anomalies(
-        notices=notices,
-        holding_codes=[f"60000{i}" for i in range(1, 6)],
-        rule=AnomalyRule(notice_max_per_code=3, notice_max_total=2),
-    )
-    assert len(found) == 2
-    assert found[0].date == "2026-05-01"
-    assert any("总量上限" in note for note in notes)
 
 
 def test_notice_total_cap_applies() -> None:
@@ -288,7 +271,12 @@ def test_keep_notice_prefers_drop_terms() -> None:
 
 def test_all_three_kinds_together() -> None:
     found, notes = detect_anomalies(
-        quotes={"600519": [{"date": "2026-11-02", "close": 100.0}, {"date": "2026-11-03", "close": 106.0}]},
+        quotes={
+            "600519": [
+                {"date": "2026-11-02", "close": 100.0},
+                {"date": "2026-11-03", "close": 106.0},
+            ]
+        },
         names={"600519": "贵州茅台"},
         industry_bars=_industry_bars({"食品饮料": 0.2}),
         notices=[_notice("关于回购公司股份的公告")],

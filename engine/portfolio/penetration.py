@@ -87,7 +87,9 @@ class PenetratedPortfolio:
     @property
     def usable(self) -> tuple[PenetratedPosition, ...]:
         """有行情、有贡献的持仓，用于求和与展示。"""
-        return tuple(item for item in self.positions if item.available and item.contribution is not None)
+        return tuple(
+            item for item in self.positions if item.available and item.contribution is not None
+        )
 
     @property
     def total_contribution(self) -> float:
@@ -98,9 +100,7 @@ def _industry_of(position: Mapping[str, Any]) -> str:
     return str(position.get("industry") or "").strip() or UNMAPPED_INDUSTRY
 
 
-def _period_return(
-    bars: Sequence[Mapping[str, Any]], start: str, end: str
-) -> float | None:
+def _period_return(bars: Sequence[Mapping[str, Any]], start: str, end: str) -> float | None:
     """区间收益：区间内首末收盘价。
 
     与 `returns.interval` 同思路——用区间内的首末，不是个股自己的首末，
@@ -166,7 +166,8 @@ def penetrate_portfolio(
         valid = [
             item
             for item in positions
-            if isinstance(item.get("weight"), (int, float)) and float(item["weight"]) > 0
+            if isinstance(item.get("weight"), (int, float))
+            and float(item["weight"]) > 0
             and item.get("code")
         ]
         if not valid:
@@ -220,9 +221,7 @@ def penetrate_portfolio(
 
         bars = quotes.get(stock) or []
         period_return = _period_return(bars, start, end) if start and end else None
-        contribution = (
-            round(pen_weight * period_return, 8) if period_return is not None else None
-        )
+        contribution = round(pen_weight * period_return, 8) if period_return is not None else None
         industry_return = industry_returns.get(industry)
         industry_part = (
             round(pen_weight * industry_return, 8)
@@ -249,9 +248,7 @@ def penetrate_portfolio(
                 name=str(entry["name"]),
                 industry=industry,
                 pen_weight=pen_weight,
-                sources=tuple(
-                    sorted(entry["sources"], key=lambda item: -item.contribution_to_pen)
-                ),
+                sources=tuple(sorted(entry["sources"], key=lambda item: -item.contribution_to_pen)),
                 quarter=quarter_label,
                 period_return=period_return,
                 contribution=contribution,
@@ -273,7 +270,9 @@ def penetrate_portfolio(
     if missing_quote:
         notes.append(f"{missing_quote} 只个股无区间行情，未计入贡献")
     if len(quarter_mix) > 1:
-        detail = "、".join(f"{quarter}={count} 只" for quarter, count in sorted(quarter_mix.items()))
+        detail = "、".join(
+            f"{quarter}={count} 只" for quarter, count in sorted(quarter_mix.items())
+        )
         notes.append(f"各基金披露期不同，逐只标注：{detail}")
 
     return PenetratedPortfolio(

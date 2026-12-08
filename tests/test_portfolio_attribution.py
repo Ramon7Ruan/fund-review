@@ -1,7 +1,7 @@
 """组合收益拆解与动量摘要的测试（v0.8 P2/P3）。
 
-对账是硬约束：`Σ contribution + residual == total_return`。
-对不上就不返回结果——与曲线对账同一原则。
+残差是「组合收益 − 分项合计」差出来的，所以 `分项 + 残差 == 组合收益` 恒成立，
+不能当正确性证明。真正决定 `reconciled` 的是覆盖率闸门（v0.8.1 修正 P1-1）。
 """
 
 from __future__ import annotations
@@ -47,32 +47,68 @@ def _holdings(rows):
 # ---------- 收益拆解 ----------
 
 
-def test_reconcile_passes_when_residual_absorbs_gap() -> None:
-    """分项合计 + 残差必须等于组合收益。"""
+def test_residual_absorbs_whatever_is_unexplained() -> None:
+    """残差 = 组合收益 − 分项合计；覆盖率达标时标记为可解释。"""
     portfolio = _portfolio(
         {"A": 1.0},
-        {"A": _holdings([("600519", "贵州茅台", 0.10, "食品饮料")])},
+        {"A": _holdings([("600519", "贵州茅台", 0.80, "食品饮料")])},
         {"600519": 0.05},
     )
-    # 贡献 0.005，组合收益设 0.02 → 残差 0.015
-    payload, errors = build_attribution(portfolio, total_return=0.02)
+    # 贡献 0.80 × 0.05 = 0.04，组合收益设 0.05 → 残差 0.01
+    payload, errors = build_attribution(portfolio, total_return=0.05)
     assert errors == []
     assert payload is not None
-    assert payload["total_contribution"] == pytest.approx(0.005, abs=1e-8)
-    assert payload["residual_return"] == pytest.approx(0.015, abs=1e-8)
+    assert payload["total_contribution"] == pytest.approx(0.04, abs=1e-8)
+    assert payload["residual_return"] == pytest.approx(0.01, abs=1e-8)
+    assert payload["coverage_ok"] is True
     assert payload["reconciled"] is True
     assert payload["reconcile_gap"] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_low_coverage_is_not_marked_reconciled() -> None:
+    """覆盖率一成就给绿勾是假的：这个等式恒成立，不能证明拆解对。
+
+    审查报告 P1-1 的回归用例：覆盖率 10%、分项只解释 1% 时，
+    `reconciled` 必须是 False，且 notes 里点明未穿透比例。
+    """
+    portfolio = _portfolio(
+        {"A": 1.0},
+        {"A": _holdings([("600519", "茅台", 0.10, "食品饮料")])},
+        {"600519": 0.10},
+    )
+    payload, errors = build_attribution(portfolio, total_return=1.0)
+    assert errors == []  # 不是错误路径，是可解释性问题
+    assert payload is not None
+    assert payload["coverage"] == pytest.approx(0.10, abs=1e-8)
+    assert payload["coverage_ok"] is False
+    assert payload["reconciled"] is False
+    assert any("覆盖率" in note and "不构成完整归因" in note for note in payload["notes"])
+
+
+def test_coverage_floor_exposed_in_payload() -> None:
+    """闸门阈值要随结果一起返回，前端才能解释为什么标了「覆盖不足」。"""
+    portfolio = _portfolio(
+        {"A": 1.0},
+        {"A": _holdings([("600519", "茅台", 0.10, "食品饮料")])},
+        {"600519": 0.05},
+    )
+    payload, _ = build_attribution(portfolio, total_return=0.005)
+    assert payload["coverage_floor"] == pytest.approx(0.6)
 
 
 def test_sorted_by_abs_contribution() -> None:
     """按贡献绝对值降序：大涨和大跌都排前面。"""
     portfolio = _portfolio(
         {"A": 1.0},
-        {"A": _holdings([
-            ("600519", "小涨", 0.05, "食品饮料"),
-            ("000333", "大跌", 0.10, "家用电器"),
-            ("600276", "大涨", 0.10, "医药生物"),
-        ])},
+        {
+            "A": _holdings(
+                [
+                    ("600519", "小涨", 0.05, "食品饮料"),
+                    ("000333", "大跌", 0.10, "家用电器"),
+                    ("600276", "大涨", 0.10, "医药生物"),
+                ]
+            )
+        },
         {"600519": 0.01, "000333": -0.10, "600276": 0.10},
     )
     payload, _ = build_attribution(portfolio, total_return=0.0)
@@ -99,10 +135,14 @@ def test_unavailable_items_listed_separately() -> None:
     """无行情个股单列，不进 items 也不进求和。"""
     portfolio = _portfolio(
         {"A": 1.0},
-        {"A": _holdings([
-            ("600519", "茅台", 0.10, "食品饮料"),
-            ("999999", "无行情", 0.05, "食品饮料"),
-        ])},
+        {
+            "A": _holdings(
+                [
+                    ("600519", "茅台", 0.10, "食品饮料"),
+                    ("999999", "无行情", 0.05, "食品饮料"),
+                ]
+            )
+        },
         {"600519": 0.05},
     )
     payload, _ = build_attribution(portfolio, total_return=0.005)
@@ -114,11 +154,15 @@ def test_unavailable_items_listed_separately() -> None:
 def test_industries_aggregated() -> None:
     portfolio = _portfolio(
         {"A": 1.0},
-        {"A": _holdings([
-            ("600519", "茅台", 0.10, "食品饮料"),
-            ("000858", "五粮液", 0.05, "食品饮料"),
-            ("000333", "美的", 0.08, "家用电器"),
-        ])},
+        {
+            "A": _holdings(
+                [
+                    ("600519", "茅台", 0.10, "食品饮料"),
+                    ("000858", "五粮液", 0.05, "食品饮料"),
+                    ("000333", "美的", 0.08, "家用电器"),
+                ]
+            )
+        },
         {"600519": 0.05, "000858": 0.05, "000333": 0.05},
     )
     payload, _ = build_attribution(portfolio, total_return=0.0115)
@@ -169,10 +213,14 @@ def test_holdings_detail_sorted_by_weight() -> None:
     """持仓明细按权重排，与拆解按贡献排不同——同一份数据两个视图。"""
     portfolio = _portfolio(
         {"A": 1.0},
-        {"A": _holdings([
-            ("600519", "小权重大涨", 0.02, "食品饮料"),
-            ("000333", "大权重小涨", 0.20, "家用电器"),
-        ])},
+        {
+            "A": _holdings(
+                [
+                    ("600519", "小权重大涨", 0.02, "食品饮料"),
+                    ("000333", "大权重小涨", 0.20, "家用电器"),
+                ]
+            )
+        },
         {"600519": 0.20, "000333": 0.01},
     )
     detail = build_holdings_detail(portfolio)

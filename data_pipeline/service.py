@@ -745,7 +745,9 @@ class DataService:
 
         unique = set(sources.values())
         return result, {
-            "source": next(iter(unique)) if len(unique) == 1 else ("mixed" if unique else "unavailable"),
+            "source": next(iter(unique))
+            if len(unique) == 1
+            else ("mixed" if unique else "unavailable"),
             "sources": sources,
             "count": len(result),
             "missing": missing,

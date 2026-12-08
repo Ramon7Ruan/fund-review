@@ -232,8 +232,6 @@ def _build_penetration(
     if not stock_codes:
         return None
 
-    from engine.portfolio import penetrate_portfolio
-
     quotes: dict[str, list[dict]] = {}
     try:
         quotes, quotes_meta = service.get_quotes(stock_codes, month)
@@ -431,7 +429,9 @@ def portfolio_review(
             if "curve" in include:
                 curve = _curve_payload(curve_result)
             if "momentum" in include:
-                points = [{"date": point.date, "index": point.index} for point in curve_result.points]
+                points = [
+                    {"date": point.date, "index": point.index} for point in curve_result.points
+                ]
                 momentum = compute_momentum(points)
 
     exposure: dict[str, Any] | None = None

@@ -200,7 +200,10 @@ export interface PortfolioAttribution {
   total_contribution: number;
   residual_return: number;
   reconcile_gap: number;
+  /** 覆盖率达标才算「可解释」。残差是差出来的，等式恒成立，不能当正确性证明 */
   reconciled: boolean;
+  coverage_ok: boolean;
+  coverage_floor: number;
   coverage: number;
   uncovered: number;
   stock_count: number;
