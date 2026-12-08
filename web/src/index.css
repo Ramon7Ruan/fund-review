@@ -33,8 +33,11 @@
 
 body {
   margin: 0;
-  /* 纸白底。卡片是纯白，靠这 1% 的明度差浮起来，不额外加阴影。 */
-  background-color: #fafaf9;
+  /* 底色与 PeonyBackdrop 渐变的起点同色（#fff5f5）。
+     渐变层是 fixed -z-10，正常情况下盖在上面；这里兜住两种情况：
+     渐变还没绘制出来的第一帧，以及打印/导出时丢掉背景层。
+     用纸白（#fafaf9）会露出一圈灰底，和粉色渐变接不上。 */
+  background-color: #fff5f5;
   color: #0f172a;
   font-family:
     -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;

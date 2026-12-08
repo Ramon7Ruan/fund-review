@@ -220,3 +220,55 @@ describe("首页持仓持久化", () => {
     );
   });
 });
+
+describe("首页出结果后收起输入区", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.spyOn(api, "fund").mockImplementation(async (code) => ({
+      code,
+      name: code === "110022" ? "易方达消费行业" : code,
+      type: "股票型",
+    }));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.localStorage.clear();
+  });
+
+  it("出结果后输入区收起，只留一行持仓摘要", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
+    renderHome();
+    row(1, "110022", "60");
+    fireEvent.click(button("生成回顾"));
+    await screen.findByRole("heading", { name: /2026-10 组合回顾/ });
+
+    expect(screen.getByTestId("portfolio-form")).not.toBeVisible();
+    expect(screen.getByText(/1 只基金 · \d{4}-\d{2} · 按比重/)).toBeVisible();
+    expect(button("修改持仓")).toBeVisible();
+  });
+
+  it("点「修改持仓」后输入区回到展开态，已填内容不丢", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
+    renderHome();
+    row(1, "110022", "60");
+    fireEvent.click(button("生成回顾"));
+    await screen.findByRole("heading", { name: /2026-10 组合回顾/ });
+
+    fireEvent.click(button("修改持仓"));
+
+    expect(screen.getByTestId("portfolio-form")).toBeVisible();
+    expect(screen.getByLabelText("基金代码 1")).toHaveValue("110022");
+    // 结果不因为展开而消失——改持仓是准备下一次提交，不是撤销上一次
+    expect(screen.getByRole("heading", { name: /2026-10 组合回顾/ })).toBeVisible();
+  });
+
+  it("请求失败时不收起输入区，用户能立刻改", async () => {
+    vi.spyOn(api, "portfolio").mockRejectedValue(new Error("后端未启动"));
+    renderHome();
+    row(1, "110022", "60");
+    fireEvent.click(button("生成回顾"));
+    await screen.findByRole("alert");
+
+    expect(screen.getByTestId("portfolio-form")).toBeVisible();
+  });
+});

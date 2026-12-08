@@ -77,7 +77,7 @@ export function PortfolioPage() {
   return (
     <div className="space-y-4">
       <header>
-        <h1 className="type-h1 text-ink-900">组合分析</h1>
+        <h1 className="type-title text-ink-900">组合分析</h1>
         <p className="mt-1 text-sm text-ink-600">设置回顾月份与期初持仓，核对多只基金在组合中的比重。</p>
       </header>
 

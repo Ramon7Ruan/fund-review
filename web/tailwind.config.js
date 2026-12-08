@@ -33,8 +33,10 @@ export default {
           100: "#fde68a",
           50: "#fffbeb",
         },
-        // 纸白底：卡片浮起来靠的是「底色比卡片暗一点点」，不是靠阴影。
-        paper: "#fafaf9",
+        // 页面底色。取 PeonyBackdrop 粉色渐变的起点色（#fff5f5），
+        // 这样渐变层未渲染/被遮住时露出的也是同一色，不会在卡片四周
+        // 露出一圈灰底。顶栏用 bg-paper/85 半透明，跟着这个色走。
+        paper: "#fff5f5",
       },
       fontFamily: {
         sans: [
