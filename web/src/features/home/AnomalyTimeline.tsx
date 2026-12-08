@@ -80,24 +80,24 @@ function NoticeItem({ item }: { item: PortfolioAnomaly }) {
   const href = safeUrl(item.url);
   const tag = tagOf(item.note);
   return (
-    <li className="relative pl-5">
+    <li className="relative border-l-2 border-ink-200 pb-4 pl-4 last:pb-0">
       <span
         aria-hidden
-        className="absolute left-0 top-[0.45rem] h-2 w-2 rounded-full bg-accent-600"
+        className="absolute -left-[5px] top-[0.35rem] h-2 w-2 rounded-full bg-accent-600 ring-2 ring-white"
       />
       {href ? (
         <a
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className="block text-sm text-ink-900 underline decoration-ink-300 underline-offset-2 hover:decoration-ink-700"
+          className="block type-body text-ink-900 underline decoration-ink-300 underline-offset-2 hover:decoration-ink-700"
         >
           {item.note}
         </a>
       ) : (
-        <p className="text-sm text-ink-900">{item.note}</p>
+        <p className="type-body text-ink-900">{item.note}</p>
       )}
-      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 type-caption text-ink-600">
+      <p className="mt-1 flex flex-wrap items-center gap-x-2 type-caption text-ink-600">
         {tag && <span className="rounded bg-accent-50 px-1.5 py-0.5 text-accent-600">{tag}</span>}
         <span>{item.name}</span>
         {item.source && <span>· {item.source}</span>}
@@ -108,13 +108,16 @@ function NoticeItem({ item }: { item: PortfolioAnomaly }) {
 
 function QuantItem({ item }: { item: PortfolioAnomaly }) {
   return (
-    <li className="relative flex items-baseline justify-between gap-4 pl-5">
-      <span aria-hidden className="absolute left-0 top-[0.45rem] h-2 w-2 rounded-full bg-ink-300" />
+    <li className="relative flex items-baseline justify-between gap-4 border-l-2 border-ink-200 pb-4 pl-4 last:pb-0">
+      <span
+        aria-hidden
+        className="absolute -left-[5px] top-[0.35rem] h-2 w-2 rounded-full bg-ink-300 ring-2 ring-white"
+      />
       <div className="min-w-0">
-        <p className="text-sm text-ink-900">{item.name}</p>
+        <p className="type-body text-ink-900">{item.name}</p>
         <p className="type-caption text-ink-600">{item.note}</p>
       </div>
-      <span className={`num type-h3 ${tone(item.value)}`}>{pct(item.value)}</span>
+      <span className={`num type-h3 shrink-0 ${tone(item.value)}`}>{pct(item.value)}</span>
     </li>
   );
 }
@@ -205,11 +208,16 @@ export function AnomalyTimeline({
       ) : visible.length === 0 ? (
         <p className="type-caption text-ink-600">该类型下没有异动。</p>
       ) : (
-        <div className="relative space-y-4">
+        <div className="space-y-5">
           {groups.map(([date, groupItems]) => (
             <div key={date}>
-              <h3 className="mb-2 type-caption font-medium text-ink-600">{date}</h3>
-              <ul className="relative ml-1 space-y-3 border-l border-ink-100 pl-3">
+              {/* 日期做成「日期 + 细线」的编辑式分节线：
+                  纯文字小标题在长列表里会被上面的条目吸走，看不清换天了。 */}
+              <h3 className="mb-2.5 flex items-center gap-3 type-caption font-medium text-ink-600">
+                <span className="num">{date}</span>
+                <span aria-hidden className="h-px flex-1 bg-ink-100" />
+              </h3>
+              <ul className="ml-1">
                 {groupItems.map((item, index) =>
                   item.kind === "notice" ? (
                     <NoticeItem key={`${item.code}-${item.date}-${index}`} item={item} />

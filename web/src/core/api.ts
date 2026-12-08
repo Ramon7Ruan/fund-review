@@ -144,6 +144,15 @@ export interface ExposureFund {
   note?: string;
 }
 
+/**
+ * 后端在「穿透到了、但没落到申万分类上」时使用的占位行业名
+ * （对应 `engine/portfolio/exposure.py` 的 `UNMAPPED_INDUSTRY`）。
+ *
+ * 它是一条真实的权重，但**不是一个行业**：统计行业个数、算「前 N 个行业合计」
+ * 时都必须排除它，否则会把 2% 的映射缺口说成一个行业。
+ */
+export const UNMAPPED_INDUSTRY = "未映射";
+
 /** 组合行业暴露（契约 4.8）：coverage + uncovered = 1 − cash_weight。 */
 export interface PortfolioExposure {
   industries: IndustryWeight[];

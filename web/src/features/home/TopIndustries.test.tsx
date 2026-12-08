@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import type { PortfolioExposure } from "../../core/api";
 import { TopIndustries, topIndustries } from "./TopIndustries";
 
-const exposure = (industries: { industry: string; weight: number }[]): PortfolioExposure => ({
+const exposure = (
+  industries: { industry: string; weight: number }[],
+  override: Partial<PortfolioExposure> = {},
+): PortfolioExposure => ({
   industries,
   coverage: industries.reduce((total, item) => total + item.weight, 0),
   uncovered: 0,
@@ -12,6 +15,7 @@ const exposure = (industries: { industry: string; weight: number }[]): Portfolio
   cash_weight: 0,
   funds: [],
   notes: [],
+  ...override,
 });
 
 describe("前五行业截断口径", () => {
@@ -101,7 +105,7 @@ describe("首页行业比重", () => {
 
   it("没有行业时不渲染条形", () => {
     render(<TopIndustries exposure={exposure([])} />);
-    expect(screen.getByText(/没有可归到行业的持仓/)).toBeVisible();
+    expect(screen.getByText(/没有落到申万行业的持仓/)).toBeVisible();
   });
 
   it("全部权重为 0 时不因除零出错", () => {
@@ -115,5 +119,97 @@ describe("首页行业比重", () => {
     );
     expect(screen.getByText("A")).toBeVisible();
     expect(screen.getAllByText("0.00%").length).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * 「未映射」是穿透到了、但没落到申万分类上的权重，不是行业。
+ *
+ * 下面的数据取自 512880 在 2026-11 的实测形态，也正是评审时发现口径错误的那一组：
+ *   coverage 0.9907（含未映射）  uncovered 0.0093  unmapped_weight 0.0226
+ * 早先版本渲染成「前 2 个行业合计 99.07%；另有 0.93% 未覆盖，其中 2.26% 未映射」，
+ * 2.26% 落在 0.93% 里面，数字自相矛盾。
+ */
+describe("「未映射」不计入行业", () => {
+  const real = exposure(
+    [
+      { industry: "非银金融", weight: 0.9681 },
+      { industry: "未映射", weight: 0.0226 },
+    ],
+    { coverage: 0.9907, uncovered: 0.0093, unmapped_weight: 0.0226 },
+  );
+
+  it("条形图里不出现「未映射」这一行", () => {
+    render(<TopIndustries exposure={real} />);
+    expect(screen.getByText("非银金融")).toBeVisible();
+    expect(screen.queryByText("未映射")).not.toBeInTheDocument();
+  });
+
+  it("「前 N 个行业合计」只算真实行业", () => {
+    render(<TopIndustries exposure={real} />);
+    // 只有 1 个真行业 → 96.81%，不是把未映射也算进去的 99.07%
+    expect(screen.queryByText("99.07%")).not.toBeInTheDocument();
+    expect(screen.getByTestId("home-industries-note")).toHaveTextContent("前 1 个行业合计");
+    expect(screen.getByTestId("home-industries-note")).toHaveTextContent("96.81%");
+  });
+
+  it("「落到行业上」取 coverage − 未映射，不是 coverage", () => {
+    render(<TopIndustries exposure={real} />);
+    const header = screen.getByText(/落到行业上/);
+    expect(header).toHaveTextContent("96.81%");
+    // coverage 本身不能出现在标题里，否则同一个数被叫了两个名字
+    expect(header).not.toHaveTextContent("99.07%");
+  });
+
+  it("未映射与未覆盖分开表述，不再写成「未覆盖其中含未映射」", () => {
+    render(<TopIndustries exposure={real} />);
+    const note = screen.getByTestId("home-industries-note");
+    expect(note).toHaveTextContent("2.26%");
+    expect(note).toHaveTextContent("0.93%");
+    expect(note).not.toHaveTextContent("其中");
+  });
+
+  it("未映射为 0 时不出现那句说明", () => {
+    render(
+      <TopIndustries
+        exposure={exposure([{ industry: "银行", weight: 0.6 }], {
+          coverage: 0.6,
+          uncovered: 0.4,
+          unmapped_weight: 0,
+        })}
+      />,
+    );
+    expect(screen.getByTestId("home-industries-note")).not.toHaveTextContent(/未映射/);
+    expect(screen.getByTestId("home-industries-note")).toHaveTextContent("40.00%");
+  });
+
+  it("未覆盖为 0 时不出现那句说明", () => {
+    render(
+      <TopIndustries
+        exposure={exposure(
+          [
+            { industry: "银行", weight: 0.6 },
+            { industry: "未映射", weight: 0.02 },
+          ],
+          { coverage: 0.62, uncovered: 0, unmapped_weight: 0.02 },
+        )}
+      />,
+    );
+    const note = screen.getByTestId("home-industries-note");
+    expect(note).toHaveTextContent(/未映射/);
+    expect(note).not.toHaveTextContent(/未覆盖/);
+  });
+
+  it("只有未映射、没有真实行业时给出准确提示", () => {
+    render(
+      <TopIndustries
+        exposure={exposure([{ industry: "未映射", weight: 0.3 }], {
+          coverage: 0.3,
+          uncovered: 0.7,
+          unmapped_weight: 0.3,
+        })}
+      />,
+    );
+    expect(screen.getByText(/没有落到申万行业的持仓/)).toBeVisible();
   });
 });
