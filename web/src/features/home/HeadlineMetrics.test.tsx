@@ -85,3 +85,51 @@ describe("首页头部指标", () => {
     expect(note).toHaveTextContent(/未计入/);
   });
 });
+
+describe("首页指标砖里的行业口径", () => {
+  // 与后端一致的真实形态：industries 之和 === coverage，且「未映射」占一行。
+  //   0.3 + 0.2 + 0.0412 = 0.5412 = coverage
+  //   coverage + uncovered = 0.5412 + 0.4588 = 1 = 1 − cash_weight
+  const exposure = {
+    industries: [
+      { industry: "食品饮料", weight: 0.3 },
+      { industry: "医药生物", weight: 0.2 },
+      { industry: "未映射", weight: 0.0412 },
+    ],
+    coverage: 0.5412,
+    uncovered: 0.4588,
+    unmapped_weight: 0.0412,
+    cash_weight: 0,
+    funds: [],
+    notes: [],
+  };
+
+  it("落到行业要扣掉未映射，不能直接把 coverage 叫成「落到行业上」", () => {
+    render(<HeadlineMetrics data={snapshot({ exposure })} />);
+    expect(screen.getByText("落到行业")).toBeVisible();
+    // 0.5412 − 0.0412 = 0.5
+    expect(screen.getByText("50.00%")).toBeVisible();
+    // coverage 本身不该出现在砖里，否则同一个数被叫了两个名字
+    expect(screen.queryByText("54.12%")).not.toBeInTheDocument();
+  });
+
+  it("「未映射」不算一个行业", () => {
+    render(<HeadlineMetrics data={snapshot({ exposure })} />);
+    // industries 有 3 行，但只有 2 个是真行业
+    expect(screen.getByText("2 个")).toBeVisible();
+    expect(screen.queryByText("3 个")).not.toBeInTheDocument();
+  });
+
+  it("没有暴露时两块砖都显示占位，不显示 0", () => {
+    render(<HeadlineMetrics data={snapshot({ exposure: null })} />);
+    const placeholders = screen.getAllByText("—");
+    // 曲线在，回撤有值；只有「落到行业」和「持仓行业」两块是占位
+    expect(placeholders.length).toBe(2);
+  });
+
+  it("区间说明取曲线的起止，不用自然月措辞", () => {
+    render(<HeadlineMetrics data={snapshot()} />);
+    expect(screen.getByText(/2026-10-08 至 2026-10-30/)).toBeVisible();
+    expect(screen.queryByText(/本月/)).not.toBeInTheDocument();
+  });
+});

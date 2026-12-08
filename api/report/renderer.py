@@ -664,7 +664,12 @@ body {
 .page { max-width: 760px; margin: 0 auto; padding: 18px 22px 24px; }
 .head { border-bottom: 2px solid #2C2C2A; padding-bottom: 9px; margin-bottom: 12px; }
 .head-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-h1 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: 0.2px; }
+/* 标题走衬线，与页面 .type-title 同源：报告和网页必须是同一种气质，
+   否则用户把页面打印出来会像换了套系统。数据仍用无衬线/等宽。 */
+h1 {
+  margin: 0; font-size: 21px; font-weight: 600; letter-spacing: 0.2px;
+  font-family: "Songti SC", "Noto Serif SC", "STSong", "SimSun", serif;
+}
 .head-meta {
   display: flex; flex-wrap: wrap; gap: 9px; align-items: center;
   color: #5F5E5A; font-size: 11px; margin-top: 4px;
