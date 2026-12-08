@@ -15,7 +15,9 @@
 export function PeonyMark() {
   return (
     <img
-      src="/assets/peony.webp"
+      // 必须与 PeonyBackdrop 用**完全同一个 URL**：浏览器按完整 URL 建缓存条目，
+      // 一处带查询参数、一处不带，会让这 148 KB 在首屏下载两次。
+      src="/assets/peony.webp?v=2"
       alt=""
       aria-hidden
       width={140}
