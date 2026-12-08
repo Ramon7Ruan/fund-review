@@ -30,6 +30,9 @@ data/cache/
 
 # 测试与覆盖率产物
 .pytest_cache/
+# 用 --basetemp 指定到工作区内部时的临时目录（沙箱环境下 /var/folders 不可写）。
+# 必须忽略：里面是 pytest 生成的插件夹具，被 ruff 扫到会让 lint 无端变红。
+.pytest_tmp/
 .ruff_cache/
 .coverage
 htmlcov/
