@@ -86,6 +86,11 @@ class PortfolioReturn:
 
     month: str = ""
     status: str = "ready"
+    #: 组合收益所用的共同首末交易日（各可用基金净值的交集）。
+    #: 穿透个股时**必须**用同一区间，否则个股收益与组合收益不可比，
+    #: 差额会被当成残差吞掉（审查报告 P1-2）。空表示没有可用区间。
+    start: str = ""
+    end: str = ""
     weights: dict[str, float] = field(default_factory=dict)
     total_return: float = 0.0
     contributions: tuple[PortfolioContribution, ...] = ()

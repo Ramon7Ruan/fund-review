@@ -1,12 +1,19 @@
 /**
- * 背景装饰：粉色渐变 + 一朵写实牡丹。
+ * 背景装饰：粉色渐变 + 一朵写意国画牡丹。
  *
  * 牡丹寓意「花开富贵、财源广进」。它是背景，不是内容：
  * 半透明、不可交互、固定在右下角，不遮挡任何可读文字。
  *
- * 素材是 AI 生成的照片级牡丹（`public/assets/peony.png`），已本地抠掉白底并羽化边缘，
- * 所以叠在粉色渐变上不会出现白边。
+ * 素材是 AI 以参考国画为输入生成的写意牡丹，已按亮度与饱和度联合判定抠掉
+ * 宣纸底并羽化边缘，所以叠在粉色渐变上不会出现白边。
+ *
+ * 用 WebP 而不是 PNG：同一张图 1.63 MB → 148 KB。
+ * 实际显示 380–480 CSS px（2x 屏最多 960 px），按 960 px 输出即可，
+ * 1024 px 的 PNG 属于用错格式——照片类图像用 PNG 存，体积是压缩格式的十倍。
  */
+
+/** 素材逻辑尺寸，供 <img> 占位，避免图未到时布局跳动 */
+const SIZE = 960;
 
 export function PeonyBackdrop() {
   return (
@@ -21,8 +28,10 @@ export function PeonyBackdrop() {
           国画墨叶在浅粉底上对比强，透明度压到 0.75 才不会抢内容的注意力。
           查询参数是为了破浏览器缓存——素材文件名不变，改了内容用户会看到旧图。 */}
       <img
-        src="/assets/peony.png?v=ink"
+        src="/assets/peony.webp?v=2"
         alt=""
+        width={SIZE}
+        height={SIZE}
         className="absolute -bottom-20 -right-20 h-[380px] w-[380px] opacity-75 sm:h-[480px] sm:w-[480px]"
       />
     </div>

@@ -45,15 +45,17 @@ backend:
 frontend:
 	npm --prefix web run dev
 
-check: lint test build
+check: lint typecheck test build
 	@echo "check 全部通过"
 
 lint:
 	$(PY) -m ruff check .
 	$(PY) -m ruff format --check .
 
+# 前端类型检查。CI 里有这一步，本地 check 也必须跑——
+# 否则本地绿了 CI 还可能红。此前这里误写成 ruff check（复制粘贴遗留）。
 typecheck:
-	$(PY) -m ruff check .
+	npm --prefix web run typecheck
 
 format:
 	$(PY) -m ruff format .

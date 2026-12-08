@@ -47,7 +47,8 @@ export function HoldingsDetail({ data }: { data: PortfolioHoldingsDetail | null 
           持仓明细（穿透）
         </h2>
         <p className="mt-2 type-caption text-ink-600">
-          这次没有拿到穿透持仓。可能是持仓数据不可用，见上方错误提示。
+          这次没有可穿透的持仓：组合可能没有股票持仓（货币、债券基金），
+          或持仓数据不可用。后者会在上方列出原因。
         </p>
       </section>
     );

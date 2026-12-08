@@ -25,7 +25,10 @@ class PortfolioRequest(BaseModel):
     cash: float = Field(default=0.0, description="金额模式下的现金金额，单位元")
     include: list[str] = Field(
         default_factory=lambda: ["returns"],
-        description="按需返回的内容：returns / curve / exposure / anomalies",
+        description=(
+            "按需返回的内容：returns / curve / exposure / anomalies / "
+            "attribution / holdings_detail / momentum（白名单见 normalized_include）"
+        ),
     )
 
     @staticmethod

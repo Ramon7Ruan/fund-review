@@ -68,9 +68,10 @@ describe("持仓明细", () => {
     ...overrides,
   });
 
-  it("data 为 null 时说明原因", () => {
+  it("data 为 null 时说明原因，且区分「没有股票持仓」", () => {
     render(<HoldingsDetail data={null} />);
-    expect(screen.getByText(/没有拿到穿透持仓/)).toBeVisible();
+    expect(screen.getByText(/没有可穿透的持仓/)).toBeVisible();
+    expect(screen.getByText(/货币、债券基金/)).toBeVisible();
   });
 
   it("空持仓时给出说明", () => {

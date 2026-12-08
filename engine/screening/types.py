@@ -28,7 +28,6 @@ class AnomalyRule:
     #: 4–6 个，在这么少的样本里「排名前/后 3」几乎等于全报，没有筛选意义。
     #: 排名仍会写进 `note` 供用户参考。
     industry_move_pct: float = 0.15
-    industry_top_n: int = 3
     #: 每只标的最多保留的公告条数
     notice_max_per_code: int = 3
     #: 公告总量上限。13 只持仓 × 3 条 = 39 条会撑爆卡片，按日期倒序取最近的若干条。

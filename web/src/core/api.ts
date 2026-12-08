@@ -160,7 +160,8 @@ export interface PortfolioAnomaly {
   code: string;
   name: string;
   date: string;
-  kind: "price" | "volume" | "relative" | "industry" | "notice";
+  /** 后端实际只产出这三类；volume / relative 是契约里预留、本轮未实现 */
+  kind: "price" | "industry" | "notice";
   value: number;
   note: string;
   window: "1m" | "1q" | "1y";

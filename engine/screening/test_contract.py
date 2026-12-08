@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from engine.screening import Anomaly, AnomalyRule, detect_anomalies
+from engine.screening import Anomaly, AnomalyRule, core, detect_anomalies
 from engine.screening._template import detect
 from engine.screening.notice_rules import keep_notice
 
@@ -14,7 +14,6 @@ def test_default_thresholds() -> None:
     assert rule.price_move_pct == 0.05
     assert rule.volume_ratio == 2.0
     assert rule.relative_pct == 0.04
-    assert rule.industry_top_n == 3
     assert rule.industry_move_pct == 0.15
     assert rule.notice_max_per_code == 3
 
@@ -38,10 +37,17 @@ def test_empty_input_returns_empty_result_with_notes() -> None:
     assert any("没有公告数据" in note for note in notes)
 
 
-def test_unimplemented_kinds_are_declared() -> None:
-    """量能与相对异动本轮未实现，必须在说明里写明，不能假装检测过。"""
+def test_unimplemented_kinds_are_documented() -> None:
+    """量能与相对异动本轮未实现，必须在模块文档里写明，不能假装检测过。
+
+    这句不再往每次调用的 notes 里追加——首页会看到重复噪音（审查报告 P3-2h），
+    所以改成「文档里必须有、运行时不该有」。
+    """
+    doc = core.__doc__ or ""
+    assert "量能" in doc and "相对" in doc and "未实现" in doc
+
     _, notes = detect_anomalies()
-    assert any("未实现" in note for note in notes)
+    assert not any("未实现" in note for note in notes)
 
 
 def test_template_is_stub() -> None:
@@ -142,7 +148,7 @@ def test_industry_threshold_is_the_only_trigger() -> None:
     """排名不作触发条件：持仓行业少时「前/后 N」几乎等于全报。"""
     found, _ = detect_anomalies(
         industry_bars=_industry_bars({"A": 0.05, "B": 0.01, "C": -0.02}),
-        rule=AnomalyRule(industry_top_n=1, industry_move_pct=0.04),
+        rule=AnomalyRule(industry_move_pct=0.04),
     )
     assert {item.name for item in found} == {"A"}
     assert all(item.window == "1q" for item in found)

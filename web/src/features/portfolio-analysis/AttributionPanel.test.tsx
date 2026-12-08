@@ -52,9 +52,12 @@ const data = (overrides: Partial<PortfolioAttribution> = {}): PortfolioAttributi
 });
 
 describe("组合收益拆解", () => {
-  it("data 为 null 时说明原因而不是空白", () => {
+  it("data 为 null 时说明原因，且不指向可能不存在的报错", () => {
     render(<AttributionPanel data={null} />);
-    expect(screen.getByText(/没有拿到收益拆解/)).toBeVisible();
+    // 货币/债券基金没有股票持仓，此时 errors 是空的——
+    // 文案不能只说「见上方错误提示」，否则用户会去找一个不存在的报错
+    expect(screen.getByText(/没有可拆解的结果/)).toBeVisible();
+    expect(screen.getByText(/货币、债券基金/)).toBeVisible();
   });
 
   it("四个指标齐全：收益、分项合计、残差、未解释占比", () => {

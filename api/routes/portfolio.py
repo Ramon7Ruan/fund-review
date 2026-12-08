@@ -217,7 +217,7 @@ def _build_penetration(
     industry_map: dict[str, str],
     stock_codes: list[str],
     month: str,
-    curve: dict[str, Any] | None,
+    quotes: dict[str, list[dict]],
     result: Any,
     unavailable: set[str],
     service: DataService,
@@ -232,12 +232,10 @@ def _build_penetration(
     if not stock_codes:
         return None
 
-    quotes: dict[str, list[dict]] = {}
-    try:
-        quotes, quotes_meta = service.get_quotes(stock_codes, month)
-        errors.extend(quotes_meta.get("missing", []) or [])
-    except SourceUnavailable as exc:
-        errors.append(f"个股行情不可用，拆解不可算：{exc}")
+    # 行情由调用方抓一次传进来：异动清单也要同一份，各抓一遍会把
+    # 同一条缺失信息重复写进 errors（审查报告 P3-2b）。
+    if not quotes:
+        errors.append("个股行情不可用，拆解不可算")
         return None
 
     industry_returns: dict[str, float] = {}
@@ -254,11 +252,14 @@ def _build_penetration(
             # 行业收益拿不到只影响「超额」，贡献仍可算
             errors.append(f"行业指数收益不可用，个股超额不可算：{exc}")
 
-    # 个股收益必须与组合曲线同区间，否则贡献与 total_return 不可比
-    start = str((curve or {}).get("start") or "")
-    end = str((curve or {}).get("end") or "")
-    if curve is None:
-        start, end = window_bounds(month, "1m")
+    # 个股收益必须与组合收益同区间，否则差额会被当成残差吞掉（审查报告 P1-2）。
+    # 区间直接取自 compute_portfolio_return 算出的共同首末交易日；
+    # 不再从 curve 拿、也不在没请求 curve 时回退自然月首末——净值延迟（QDII/FOF）
+    # 时三者并不相等。
+    start, end = result.start, result.end
+    if not start or not end:
+        errors.append("穿透区间缺失：组合收益没有共同首末交易日，拆解不可算")
+        return None
 
     try:
         return penetrate_portfolio(
@@ -282,6 +283,7 @@ def _build_anomalies(
     holdings_map: dict[str, list[dict]],
     industry_map: dict[str, str],
     month: str,
+    quotes: dict[str, list[dict]],
     service: DataService,
     errors: list[str],
 ) -> dict[str, Any]:
@@ -307,13 +309,6 @@ def _build_anomalies(
         for rows in holdings_map.values()
         for row in rows
     }
-
-    quotes: dict[str, list[dict]] = {}
-    try:
-        quotes, quotes_meta = service.get_quotes(stock_codes, month)
-        errors.extend(quotes_meta.get("missing", []) or [])
-    except SourceUnavailable as exc:
-        errors.append(f"个股行情不可用，价格异动未检测：{exc}")
 
     industry_bars: dict[str, list[dict]] = {}
     industries = sorted({value for value in industry_map.values() if value})
@@ -452,6 +447,18 @@ def portfolio_review(
             codes, payload.month, service, errors, meta
         )
 
+        # 个股行情也只抓一次：异动与拆解都要同一份，抓两遍会把同一条缺失
+        # 信息重复写进 errors（审查报告 P3-2b）。
+        quotes: dict[str, list[dict]] = {}
+        if stock_codes and (
+            "anomalies" in include or "attribution" in include or "holdings_detail" in include
+        ):
+            try:
+                quotes, quotes_meta = service.get_quotes(stock_codes, payload.month)
+                errors.extend(quotes_meta.get("missing", []) or [])
+            except SourceUnavailable as exc:
+                errors.append(f"个股行情不可用，价格异动与拆解不可算：{exc}")
+
         if "exposure" in include:
             exposure = _build_exposure(
                 weights,
@@ -468,6 +475,7 @@ def portfolio_review(
                 holdings_map,
                 industry_map,
                 payload.month,
+                quotes,
                 service,
                 errors,
             )
@@ -481,7 +489,7 @@ def portfolio_review(
                 industry_map,
                 stock_codes,
                 payload.month,
-                curve,
+                quotes,
                 result,
                 unavailable,
                 service,

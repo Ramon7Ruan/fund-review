@@ -302,3 +302,41 @@ def test_fund_catalog_failure_is_swallowed_and_backed_off(tmp_path, monkeypatch)
     # 退避窗口内不重复拉 3 万条
     assert len(calls) == 1
     service.close()
+
+
+# ---------- fetch_fund_basic 的失败分类（审查报告 P2-5）----------
+
+
+def test_fetch_fund_basic_raises_when_interface_is_down(monkeypatch):
+    """接口本身不可用时必须抛 SourceUnavailable，让 get_fund 的降级链可达。
+
+    此前这里吞掉所有异常，`get_fund` 的「过期缓存 → 本地导入 → 上层降级」
+    整段变成死代码：接口挂了也拿不到上周缓存过的真名，名称直接从真名退化成代码。
+    """
+
+    class _Broken:
+        def fund_individual_basic_info_xq(self, symbol):  # noqa: ARG002
+            raise RuntimeError("网络超时")
+
+    monkeypatch.setattr(akshare_source, "_akshare", lambda: _Broken())
+
+    with pytest.raises(SourceUnavailable):
+        akshare_source.fetch_fund_basic("110022")
+
+
+def test_fetch_fund_basic_degrades_when_code_unknown(monkeypatch):
+    """雪球不认的代码（ETF/LOF）返回 degraded 占位，不抛异常。
+
+    KeyError 表示「没有这个代码」，不是「接口坏了」——两者混在一起，
+    降级链就没法用。
+    """
+
+    class _NoSuchCode:
+        def fund_individual_basic_info_xq(self, symbol):  # noqa: ARG002
+            raise KeyError("data")
+
+    monkeypatch.setattr(akshare_source, "_akshare", lambda: _NoSuchCode())
+
+    info = akshare_source.fetch_fund_basic("510300")
+    assert info["degraded"] is True
+    assert info["name"] == "510300"

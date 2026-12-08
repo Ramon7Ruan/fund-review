@@ -106,17 +106,30 @@ def fetch_fund_basic(code: str) -> dict[str, Any]:
 
     **基本信息是可选增强，任何失败都不能拦住主流程。** 净值、持仓、归因都不依赖它，
     而雪球这个接口只认场外基金：ETF/LOF 等场内代码一律 ``KeyError: 'data'``，
-    抛出去会让整个月度回顾直接 503。因此这里统一降级成 ``degraded`` 占位。
+    抛出去会让整个月度回顾直接 503。
 
-    早先版本就是静默降级的，但降级值会被写进 7 天缓存，把「查不到名称」锁死一周。
-    现在靠 ``degraded`` 标记让 ``DataService.get_fund`` 跳过缓存，
-    所以既不阻塞主流程，也不会污染缓存——这是本次修复的核心。
+    因此区分两种失败（审查报告 P2-5 修正）：
+
+    - **查不到这个代码**（``KeyError``，场内基金雪球没有）→ 降级占位，静默返回；
+    - **接口本身坏了**（网络、限流、返回结构意外）→ 抛 ``SourceUnavailable``，
+      让 ``DataService.get_fund`` 走「过期缓存 → 本地导入 → 路由层降级」那条链。
+
+    早先一律吞掉异常，结果那条降级链变成死代码：接口挂了也拿不到上周缓存过的真名，
+    用户看到的名称直接从真名退化成代码。
+
+    降级值不进缓存——``degraded`` 标记让 ``get_fund`` 跳过写入，
+    否则一次查询失败会把「查不到名称」锁死一个 TTL。
     """
     try:
         ak = _akshare()
         df = ak.fund_individual_basic_info_xq(symbol=code)
-    except Exception:  # noqa: BLE001 - 第三方异常类型不稳定，且基本信息允许缺失
+    except KeyError:
+        # 场内代码不在雪球的数据里：这是「没有这个代码」，不是「接口不可用」
         return _degraded_basic(code)
+    except SourceUnavailable:
+        raise
+    except Exception as exc:  # noqa: BLE001 - 第三方异常类型不稳定
+        raise SourceUnavailable(f"基金基本信息接口不可用：{exc}") from exc
 
     if df is None or getattr(df, "empty", True):
         return _degraded_basic(code)

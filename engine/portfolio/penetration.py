@@ -10,10 +10,9 @@
 
 1. 跳过净值不可用的基金。
 2. 无披露持仓的基金不参与。
-3. 披露权重和 > 1 时按比例归一（`scale`）。
-4. 披露权重和取 `min(disclosed, 1.0)`。
+3. 披露权重和 > 1 时按比例归一（`scale = 1 / disclosed`，等价于把合计压到 1）。
 
-这四条任一改动都会让 `Σ pen_weight` 与 `exposure.coverage` 对不上。
+这三条任一改动都会让 `Σ pen_weight` 与 `exposure.coverage` 对不上。
 """
 
 from __future__ import annotations

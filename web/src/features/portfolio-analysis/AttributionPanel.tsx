@@ -216,7 +216,8 @@ export function AttributionPanel({ data }: { data: PortfolioAttribution | null }
           收益拆解（穿透）
         </h2>
         <p className="mt-2 type-caption text-ink-600">
-          这次没有拿到收益拆解。可能是持仓或行情不可用，见上方错误提示。
+          这次没有可拆解的结果：组合可能没有股票持仓（货币、债券基金），
+          或持仓与行情数据不可用。后者会在上方列出原因。
         </p>
       </section>
     );

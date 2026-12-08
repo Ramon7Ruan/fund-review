@@ -36,11 +36,12 @@ def run(ctx: PluginContext) -> PluginResult:
     )
 
     if not found:
-        # 没有异动不等于检测失败：说明里已经写了各类的检测情况
+        # 没有异动不等于检测失败：说明里已经写了各类的检测情况。
+        # 免责声明两个分支都要给——「本期无异动」同样不能当投资建议读。
         return PluginResult(
             status="ready",
             data={"anomalies": [], "count": 0},
-            notes=(*notes, "本期未检出异动"),
+            notes=(*notes, "本期未检出异动", DISCLAIMER),
         )
 
     return PluginResult(

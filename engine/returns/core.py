@@ -176,6 +176,8 @@ def compute_portfolio_return(
     return PortfolioReturn(
         month=month,
         status=status,
+        start=start or "",
+        end=end or "",
         weights={code: round(weight, 8) for code, weight in sorted(weights.items())},
         total_return=round(total_return, 8),
         contributions=tuple(contributions),

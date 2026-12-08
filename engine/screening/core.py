@@ -5,7 +5,7 @@
 | 检测器 | 对象 | 窗口 | 数据源 |
 |---|---|---|---|
 | 价格 | 持仓个股单日涨跌 | `1m` | `quotes` |
-| 行业 | 持仓占比靠前行业 | `1q` | `industry_bars` |
+| 行业 | 持仓涉及的行业 | `1q` | `industry_bars` |
 | 公告 | 持仓个股 + 基金自身 | `1y` | `events_yearly` |
 
 **时限分级按来源类型，不按语义重要度**——政策法规、行业技术突破没有结构化数据源，
@@ -13,6 +13,9 @@
 
 所有输入都是可选的：缺哪类数据就跳过哪类检测，并在返回的说明里点名，
 不因为缺一类数据整体失败。
+
+**量能（20 日均额倍数）与相对强弱（个股 − 行业）两类规则本轮未实现**：
+量能要回溯当月之前的交易日，相对强弱要对齐行业日度序列，数据层都还没有暴露。
 """
 
 from __future__ import annotations
@@ -98,7 +101,7 @@ def _detect_price(
 
 def _detect_industry(
     industry_bars: Mapping[str, Sequence[Mapping[str, Any]]],
-    weights: Mapping[str, float],
+    industry_counts: Mapping[str, float],
     rule: AnomalyRule,
 ) -> tuple[list[Anomaly], list[str]]:
     """行业季度涨跌超过阈值的进入清单，排名写进 `note` 供参考。
@@ -143,9 +146,10 @@ def _detect_industry(
         f"行业异动：季度涨跌绝对值 ≥ {rule.industry_move_pct:.0%}，共 {len(found)} 条"
         f"（参与排名 {len(rows)} 个持仓行业）"
     ]
-    if weights:
-        held = "、".join(sorted(weights, key=lambda k: -weights[k])[:5])
-        notes.append(f"组合持仓行业：{held}")
+    if industry_counts:
+        # 按只数排序，只说明「哪些行业在持仓里出现得最多」，不是权重排序
+        held = "、".join(sorted(industry_counts, key=lambda k: -industry_counts[k])[:5])
+        notes.append(f"持仓涉及的行业（按只数）：{held}")
     return found, notes
 
 
@@ -264,12 +268,13 @@ def detect_anomalies(
         notes.append("价格异动：没有个股行情数据，未检测")
 
     if industry_bars:
-        # 持仓按行业计数，作为「哪些行业对组合重要」的近似权重
-        weights: dict[str, float] = {}
+        # 行业只按**只数**计数，不是权重——持仓明细里没有行业权重，
+        # 所以这里只用来排「哪些行业出现的次数多」，不能当占比解读。
+        industry_counts: dict[str, float] = {}
         for industry in (industry_map or {}).values():
             if industry:
-                weights[industry] = weights.get(industry, 0.0) + 1.0
-        industry_hits, industry_notes = _detect_industry(industry_bars, weights, active)
+                industry_counts[industry] = industry_counts.get(industry, 0.0) + 1.0
+        industry_hits, industry_notes = _detect_industry(industry_bars, industry_counts, active)
         found.extend(industry_hits)
         notes.extend(industry_notes)
     else:
@@ -286,5 +291,4 @@ def detect_anomalies(
     else:
         notes.append("公告异动：没有公告数据，未检测")
 
-    notes.append("量能与相对异动本轮未实现")
     return tuple(found), tuple(notes)
