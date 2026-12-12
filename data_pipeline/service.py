@@ -22,7 +22,12 @@ from data_pipeline.fallback import SourceChain
 from data_pipeline.fund_store import FundDataStore
 from data_pipeline.sources import akshare_source, danjuan_fund, eastmoney_dividends, fund_catalog
 from data_pipeline.sources.akshare_source import SourceUnavailable
-from engine.holdings import build_periods
+from engine.holdings import (
+    build_periods,
+    period_end_month,
+    select_period_for_month,
+    top_positions,
+)
 from engine.returns.dividend import total_return_index
 
 NAV_TTL_SECONDS = 6 * 3600
@@ -391,40 +396,87 @@ class DataService:
 
     # ---------- 持仓 ----------
 
+    def _holdings_rows(self, code: str, year: str) -> tuple[list[dict], str, bool, list[str]]:
+        """取某年的原始持仓行（可能含多期，**顺序不做保证**）。
+
+        取数、缓存、异常口径集中在这里，`get_holdings` 与 `get_holdings_periods`
+        共用，避免两处各写一遍缓存逻辑。
+
+        返回 `(rows, source, cached, attempts)`；`source == "unavailable"` 表示没取到。
+        """
+        key = f"holdings:{code}:{year}"
+        rows = self.cache.get(key)
+        if rows is not None:
+            return rows, "cache", True, []
+        try:
+            outcome = self.holdings_chain.fetch(code, year)
+            self.cache.set(key, outcome.data, ttl_seconds=HOLDINGS_TTL_SECONDS)
+            return outcome.data, outcome.source, False, list(outcome.attempts)
+        except SourceUnavailable as exc:
+            return [], "unavailable", False, [str(exc)]
+
     def get_holdings(
         self, code: str, year: str, month: str | None = None
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-        key = f"holdings:{code}:{year}"
-        rows = self.cache.get(key)
-        cached = rows is not None
-        source = "cache"
-        attempts: list[str] = []
+        """某只基金在回顾月可用的披露持仓（前十大口径）。
 
-        if rows is None:
-            try:
-                outcome = self.holdings_chain.fetch(code, year)
-                rows = outcome.data
-                source = outcome.source
-                attempts = outcome.attempts
-                self.cache.set(key, rows, ttl_seconds=HOLDINGS_TTL_SECONDS)
-            except SourceUnavailable as exc:
-                attempts = [str(exc)]
-                snapshot = self.month_snapshots(code, month or f"{year}-12")["end"]
-                rows = snapshot["positions"] if snapshot else []
-                source = "local_import" if rows else "unavailable"
+        **选期规则**（契约 4.1）：取「季末月 ≤ 回顾月」的最新一期。
+        季报在季末之后才披露，所以一月回顾时当年的 Q1（3 月末）不可用——
+        除非这里显式按月份过滤，否则会用到**尚未发生**的持仓。
+        该年度没有可用期次时回退上一年（跨年报的 Q4 在次年 1 月才披露）。
 
-        latest_quarter = rows[0].get("quarter", "") if rows else ""
-        latest = [r for r in rows if r.get("quarter", "") == latest_quarter]
-        meta = {
+        早先实现取 `rows[0]` 当最新一期，而数据链按季度升序返回，
+        于是永远拿到当年最旧的一期：十一月回顾用年初持仓，
+        分项合计与组合收益完全脱节（002910 曾因此出现 −16.5% 的假残差）。
+        """
+        month = month or f"{year}-12"
+        rows, source, cached, attempts = self._holdings_rows(code, year)
+        picked = select_period_for_month(build_periods(rows), month)
+        period_year = year
+
+        if picked is None:
+            # 跨年回退：1–3 月回顾时本年度还没有任何「已结束」的季度
+            prev_year = str(int(year) - 1)
+            prev_rows, prev_source, prev_cached, prev_attempts = self._holdings_rows(
+                code, prev_year
+            )
+            prev_picked = select_period_for_month(build_periods(prev_rows), month)
+            if prev_picked is not None:
+                picked, source, cached, attempts = (
+                    prev_picked,
+                    prev_source,
+                    prev_cached,
+                    prev_attempts,
+                )
+                period_year = prev_year
+
+        # 统一前十大口径：季报本就只给十只，中报/年报给全持仓。
+        # 不截断会让「完整披露」那几期一次带出几十只个股，行情抓取量随之翻几倍，
+        # 且与季报期不可比（契约 4.1：前十大之和 < 1 是正常的）。
+        picked_rows = top_positions(picked.positions) if picked else []
+
+        extra: dict[str, Any] = {}
+        if not picked_rows and source == "unavailable":
+            # 链上全挂：退回本地导入的快照。快照本身已按「≤ 回顾月末」挑过一份，
+            # 且不带 quarter 字段（不是季报口径），所以不走选期函数。
+            snapshot = self.month_snapshots(code, month)["end"]
+            snap_rows = snapshot["positions"] if snapshot else []
+            if snap_rows:
+                picked_rows = [dict(row) for row in snap_rows]
+                source = "local_import"
+                extra.update(fallback=True, as_of=snapshot["as_of"])
+
+        meta: dict[str, Any] = {
             "source": source,
             "cached": cached,
-            "quarter": latest_quarter,
-            "count": len(latest),
+            "quarter": picked.quarter if picked else "",
+            "quarter_end": period_end_month(picked.quarter) if picked else "",
+            "period_year": period_year,
+            "count": len(picked_rows),
             "attempts": attempts,
+            **extra,
         }
-        if source == "local_import":
-            meta.update(fallback=True, as_of=snapshot["as_of"])
-        return latest, meta
+        return picked_rows, meta
 
     def get_holdings_periods(
         self, code: str, year: str
@@ -434,24 +486,7 @@ class DataService:
         与 get_holdings 共用同一份缓存，不重复抓取。抓取失败返回空列表并标注来源，
         由调用方决定是否降级，不在这里抛错。
         """
-        key = f"holdings:{code}:{year}"
-        rows = self.cache.get(key)
-        cached = rows is not None
-        source = "cache"
-        attempts: list[str] = []
-
-        if rows is None:
-            try:
-                outcome = self.holdings_chain.fetch(code, year)
-                rows = outcome.data
-                source = outcome.source
-                attempts = outcome.attempts
-                self.cache.set(key, rows, ttl_seconds=HOLDINGS_TTL_SECONDS)
-            except SourceUnavailable as exc:
-                attempts = [str(exc)]
-                rows = []
-                source = "unavailable"
-
+        rows, source, cached, attempts = self._holdings_rows(code, year)
         periods = build_periods(rows or [])
         return (
             [

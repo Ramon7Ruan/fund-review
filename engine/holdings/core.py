@@ -25,6 +25,45 @@ def quarter_key(quarter: str) -> tuple[int, int]:
     return 0, 0
 
 
+#: 季度 → 该季最后一个自然月。用来判断「这一期在回顾月之前是否已经结束」。
+QUARTER_END_MONTH = {1: 3, 2: 6, 3: 9, 4: 12}
+
+
+def period_end_month(quarter: str) -> str:
+    """披露期的季末月（`YYYY-MM`）；无法解析返回空串。"""
+    year, q = quarter_key(quarter)
+    if not year or q not in QUARTER_END_MONTH:
+        return ""
+    return f"{year}-{QUARTER_END_MONTH[q]:02d}"
+
+
+def select_period_for_month(periods: Sequence[HoldingPeriod], month: str) -> HoldingPeriod | None:
+    """取「季末月 ≤ 回顾月」的最新一期；没有则返回 `None`。
+
+    **为什么不直接取第一行/最新一期**：数据源按季度升序返回，
+    早先实现取 `rows[0]` 当最新，结果拿到的是当年最旧的一期——
+    十一月回顾用的是年初的持仓，分项合计与组合收益完全对不上。
+
+    **为什么要有月份上限**：季报在季末之后才披露。一月回顾时当年的 Q1
+    尚未公开（要等四月），若按「本年度最新一期」取，用的是**未来**数据。
+    数据源不提供披露日，这里用季末月近似：Q1 结束于 3 月，只有回顾月 ≥ 3 月才可用。
+
+    参数：
+        periods: `build_periods` 的输出（已按时间倒序，这里不依赖该顺序）。
+        month: 回顾月 `YYYY-MM`。
+    """
+    limit = str(month)[:7]
+    if not limit or len(limit) != 7:
+        return None
+
+    usable = [
+        period for period in periods if (end := period_end_month(period.quarter)) and end <= limit
+    ]
+    if not usable:
+        return None
+    return max(usable, key=lambda period: quarter_key(period.quarter))
+
+
 def build_periods(rows: Sequence[Mapping[str, Any]]) -> tuple[HoldingPeriod, ...]:
     """把原始持仓行按披露期分组，时间倒序，并按条数标注口径。
 
@@ -50,7 +89,13 @@ def build_periods(rows: Sequence[Mapping[str, Any]]) -> tuple[HoldingPeriod, ...
     return tuple(periods)
 
 
-def _top_positions(positions: Sequence[Mapping[str, Any]], top_n: int) -> list[dict]:
+def top_positions(positions: Sequence[Mapping[str, Any]], top_n: int = TOP_N) -> list[dict]:
+    """按权重降序取前 `top_n` 条。
+
+    用途是**统一口径**：季报只披露前十大、中报/年报披露全持仓，
+    两者直接比较会得出「新增 40 只」这类假象。取数层与比较层都走这一条，
+    保证不同披露期之间可比。
+    """
     ordered = sorted(positions, key=lambda row: float(row.get("weight") or 0), reverse=True)
     return [dict(row) for row in ordered[:top_n]]
 
@@ -69,8 +114,8 @@ def select_comparable_periods(
 
     current, previous = periods[0], periods[1]
     return (
-        _top_positions(current.positions, top_n),
-        _top_positions(previous.positions, top_n),
+        top_positions(current.positions, top_n),
+        top_positions(previous.positions, top_n),
         f"两期均按前 {top_n} 大截取后比较",
     )
 

@@ -5,8 +5,11 @@ from engine.holdings.core import (
     WEIGHT_TOLERANCE,
     build_periods,
     compute_holding_changes,
+    period_end_month,
     quarter_key,
     select_comparable_periods,
+    select_period_for_month,
+    top_positions,
 )
 from engine.holdings.types import ChangeStatus, HoldingChange, HoldingPeriod
 
@@ -18,6 +21,9 @@ __all__ = [
     "HoldingPeriod",
     "build_periods",
     "compute_holding_changes",
+    "period_end_month",
     "quarter_key",
     "select_comparable_periods",
+    "select_period_for_month",
+    "top_positions",
 ]
