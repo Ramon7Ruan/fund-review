@@ -123,6 +123,83 @@ def clean_nav_series(
     return cleaned, ValidationReport(tuple(errors), tuple(warnings))
 
 
+#: 单日净值变动超过这个比例记为「异常日」。正常基金实测最大 11.8%（四只样本），
+#: 25% 留了一倍余量；除息日的下跌通常也落在这个量级以内。
+NAV_DAILY_MOVE = 0.25
+#: 单日变动超过这个比例不可能是净值（分红也到不了），直接判不可信。
+NAV_DAILY_MOVE_ABSURD = 3.0
+#: 异常日占比超过这个值，说明整条序列不是净值：
+#: 511990（货币 ETF）实测 36.66%，正常基金 0%。
+NAV_ANOMALY_RATIO = 0.05
+
+
+def check_nav_plausibility(points: Sequence[Mapping[str, Any]]) -> ValidationReport:
+    """序列级合理性：拦「每个点都合法、整条却不是净值」的序列。
+
+    `clean_nav_series` 只管单点（日期、正数、去重），放得过 511990 这种数据：
+    26.68 → 54.16 → 26.68，每个点都是正数，但蛋卷对货币基金返回的 `nav`
+    其实是万份收益，两天一档来回跳。这类序列一路走到收益计算，
+    会把组合收益算成 −50% 这种不可能的数。
+
+    判据两条，阈值都留了余量：
+
+    1. 单日变动 > 300%：分红都到不了这个量级，只能是量纲错乱；
+    2. 单日变动 > 25% 的交易日占比 > 5%：序列在两个量级之间来回跳。
+
+    单次分红造成的大幅下跌只占几个点，占比远低于 5%，不会被误杀；
+    真出现了但未达阈值，退化成 warning 放行并点名，不静默吞掉。
+    """
+    rows: list[tuple[str, float]] = []
+    for point in points:
+        date = str(point.get("date", "")).strip()
+        try:
+            nav = float(point.get("nav"))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            continue
+        if date and nav > 0:
+            rows.append((date, nav))
+    rows.sort(key=lambda item: item[0])
+
+    if not rows:
+        return ValidationReport(errors=("净值序列为空",))
+    if len(rows) < MIN_NAV_POINTS:
+        # 只有一个点，没有相邻变动可判。点数是否够算收益由 clean_nav_series 负责，
+        # 这里不越权（否则单点源会被误判成「数据有问题」）。
+        return ValidationReport()
+
+    moves = [
+        (later[0], later[1] / earlier[1] - 1.0)
+        for earlier, later in zip(rows, rows[1:], strict=False)
+        if earlier[1] > 0
+    ]
+
+    absurd = [(date, move) for date, move in moves if abs(move) > NAV_DAILY_MOVE_ABSURD]
+    if absurd:
+        date, move = max(absurd, key=lambda pair: abs(pair[1]))
+        return ValidationReport(errors=(f"净值单日变动 {move:+.1%}（{date}），不可能是净值序列",))
+
+    outliers = [(date, move) for date, move in moves if abs(move) > NAV_DAILY_MOVE]
+    if not outliers:
+        return ValidationReport()
+
+    worst_date, worst_move = max(outliers, key=lambda pair: abs(pair[1]))
+    ratio = len(outliers) / len(moves)
+    if ratio > NAV_ANOMALY_RATIO:
+        return ValidationReport(
+            errors=(
+                f"净值序列疑似混有两种量纲：{len(outliers)}/{len(moves)} 个交易日"
+                f"单日变动超过 {NAV_DAILY_MOVE:.0%}（{ratio:.1%}，"
+                f"最大 {worst_move:+.1%} @ {worst_date}）",
+            )
+        )
+    return ValidationReport(
+        warnings=(
+            f"{len(outliers)} 个交易日单日变动超过 {NAV_DAILY_MOVE:.0%}"
+            f"（最大 {worst_move:+.1%} @ {worst_date}），已按净值使用；若为除息日属正常",
+        )
+    )
+
+
 # ---------- 持仓 ----------
 
 

@@ -38,5 +38,8 @@ class SourceChain:
                 data = fetcher(*args, **kwargs)
                 return FetchOutcome(data=data, source=label, attempts=attempts)
             except Exception as exc:  # noqa: BLE001 - 任一源失败都要继续尝试
-                attempts.append(f"{label}: {type(exc).__name__}: {exc}")
+                # 只留第一行：第三方异常常带多行栈（如 akshare 的 JSEvalException），
+                # 原样拼进错误消息会让界面出现一大段对用户无意义的 JS 堆栈
+                reason = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+                attempts.append(f"{label}: {type(exc).__name__}: {reason}")
         raise SourceUnavailable(f"{self.name} 全部数据源失败：" + " | ".join(attempts))

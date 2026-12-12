@@ -12,7 +12,9 @@ import json
 import threading
 import time
 from calendar import monthrange
+from collections.abc import Callable
 from datetime import date
+from functools import wraps
 from math import isfinite
 from pathlib import Path
 from typing import Any
@@ -29,6 +31,7 @@ from engine.holdings import (
     top_positions,
 )
 from engine.returns.dividend import total_return_index
+from engine.validation import check_nav_plausibility
 
 NAV_TTL_SECONDS = 6 * 3600
 HOLDINGS_TTL_SECONDS = 7 * 24 * 3600
@@ -49,6 +52,24 @@ INDUSTRY_SNAPSHOT_PATH = (
     Path(__file__).resolve().parents[1] / "data" / "snapshots" / "sw_industry_map.json"
 )
 INDUSTRY_BARS_SNAPSHOT_PATH = INDUSTRY_SNAPSHOT_PATH.with_name("sw_industry_bars.json")
+
+
+def _validated_nav_fetch(fetch: Callable[[str], list[dict[str, Any]]]) -> Callable:
+    """净值源包装：序列不合理就判该源失败，由 `SourceChain` 换下一个源。
+
+    为什么放在链路入口而不是算完之后：只有在这里拒绝，才能自动落到备选源；
+    缓存与本地导入路径由 `get_nav` 自己再校验一次（脏数据需要丢弃而不是换源）。
+    """
+
+    @wraps(fetch)
+    def run(code: str) -> list[dict[str, Any]]:
+        rows = fetch(code)
+        report = check_nav_plausibility(rows)
+        if not report.ok:
+            raise SourceUnavailable("；".join(report.errors))
+        return rows
+
+    return run
 
 
 def _month_bounds(month: str) -> tuple[str, str]:
@@ -138,8 +159,8 @@ class DataService:
         self.nav_chain = nav_chain or SourceChain(
             "基金净值",
             [
-                ("akshare.eastmoney", akshare_source.fetch_fund_nav),
-                ("danjuan", danjuan_fund.fetch_fund_nav),
+                ("akshare.eastmoney", _validated_nav_fetch(akshare_source.fetch_fund_nav)),
+                ("danjuan", _validated_nav_fetch(danjuan_fund.fetch_fund_nav)),
             ],
         )
         self.holdings_chain = holdings_chain or SourceChain(
@@ -299,6 +320,16 @@ class DataService:
             attempts: list[str] = []
             stale = False
 
+            if series is not None:
+                # 缓存里也可能躺着上一版留下的坏序列（TTL 内不会自然过期）。
+                # 脏数据必须物理丢弃再重取，否则同一份错数会在面板上反复出现。
+                report = check_nav_plausibility(series)
+                if not report.ok:
+                    attempts = list(report.errors)
+                    self.cache.delete(key)
+                    series = None
+                    cached = False
+
             if series is None:
                 try:
                     outcome = self._fetch_nav_with_retry(code)
@@ -309,7 +340,7 @@ class DataService:
                 except SourceUnavailable as exc:
                     attempts = [str(exc)]
                     stale_series = self.cache.get_stale(key)
-                    if stale_series:
+                    if stale_series and check_nav_plausibility(stale_series).ok:
                         series = stale_series
                         source = "stale_cache"
                         stale = True
@@ -317,6 +348,12 @@ class DataService:
                         series = self.fund_store.nav_series(code)
                         if not series:
                             raise
+                        # 本地导入的数据同样可能脏（手工 CSV 也会写错列）
+                        local_report = check_nav_plausibility(series)
+                        if not local_report.ok:
+                            raise SourceUnavailable(
+                                "本地导入的净值序列不可信：" + "；".join(local_report.errors)
+                            ) from exc
                         source = "local_import"
 
         filtered = series

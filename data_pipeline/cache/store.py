@@ -17,6 +17,7 @@ class Cache(Protocol):
     def get(self, key: str) -> Any | None: ...
     def get_stale(self, key: str) -> Any | None: ...
     def set(self, key: str, value: Any, ttl_seconds: int = 0) -> None: ...
+    def delete(self, key: str) -> None: ...
     def clear(self) -> None: ...
 
 
@@ -63,6 +64,15 @@ class SqliteCache:
         )
         self._conn.commit()
 
+    def delete(self, key: str) -> None:
+        """物理删除一个键。
+
+        用于「缓存里躺着不合格数据」的场景：只靠过期不够，
+        脏序列在 TTL 内会持续污染结果。
+        """
+        self._conn.execute("DELETE FROM kv WHERE key = ?", (key,))
+        self._conn.commit()
+
     def clear(self) -> None:
         self._conn.execute("DELETE FROM kv")
         self._conn.commit()
@@ -93,6 +103,9 @@ class MemoryCache:
 
     def set(self, key: str, value: Any, ttl_seconds: int = 0) -> None:
         self._data[key] = (value, time.time() + ttl_seconds if ttl_seconds else 0.0)
+
+    def delete(self, key: str) -> None:
+        self._data.pop(key, None)
 
     def clear(self) -> None:
         self._data.clear()

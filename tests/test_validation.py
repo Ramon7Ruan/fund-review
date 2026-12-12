@@ -12,8 +12,11 @@ from pathlib import Path
 import pytest
 
 from engine.validation import (
+    NAV_ANOMALY_RATIO,
+    NAV_DAILY_MOVE,
     ValidationError,
     assert_valid,
+    check_nav_plausibility,
     clean_nav_series,
     is_valid_month,
     validate_attribution,
@@ -205,3 +208,57 @@ def test_real_fixtures_pass_validation() -> None:
         holdings_report = validate_holdings(payload["holdings"])
         assert holdings_report.ok, f"{code} 持仓未通过校验：{holdings_report.errors}"
         assert holdings_report.warnings == (), f"{code} 持仓不应有 warning"
+
+
+# ---------- 净值序列合理性（序列级，而非单点）----------
+
+
+def _series(values: list[float], start_day: int = 1) -> list[dict]:
+    return [{"date": f"2026-01-{start_day + i:02d}", "nav": v} for i, v in enumerate(values)]
+
+
+def test_plausibility_rejects_two_level_flapping() -> None:
+    """511990 的真实形状：26.68 → 54.16 → 26.68，每个点都合法，整条不是净值。
+
+    蛋卷对货币基金返回的 `nav` 字段是万份收益，两天一档来回跳。
+    """
+    values = [26.68, 54.16, 27.34, 54.4, 28.25, 53.39, 26.18, 54.0, 29.87, 53.2]
+    report = check_nav_plausibility(_series(values))
+    assert not report.ok
+    assert "两种量纲" in report.errors[0] or "不可能是净值" in report.errors[0]
+
+
+def test_plausibility_rejects_absurd_single_day_move() -> None:
+    """单日 +1022% 这种数，分红也到不了，直接判不可信。"""
+    values = [1.0, 1.01, 1.02, 11.4, 1.03]
+    report = check_nav_plausibility(_series(values))
+    assert not report.ok
+    assert "不可能是净值" in report.errors[0]
+
+
+def test_plausibility_accepts_normal_fund() -> None:
+    """正常基金的日波动在 ±12% 内（四只样本实测上限 11.8%）。"""
+    values = [2.90, 2.926, 2.982, 2.952, 3.01, 2.88, 2.95, 3.02]
+    report = check_nav_plausibility(_series(values))
+    assert report.ok
+    assert report.warnings == ()
+
+
+def test_plausibility_tolerates_single_dividend_drop() -> None:
+    """单次分红 −50% 只有一个点，占比远低于阈值，不能误杀。"""
+    values = [2.0] * 19 + [1.0] + [1.0] * 10
+    report = check_nav_plausibility(_series(values))
+    assert report.ok, "分红导致的大幅下跌不应拒绝整条序列"
+    assert report.warnings and "除息日" in report.warnings[0]
+
+
+def test_plausibility_thresholds_are_documented_values() -> None:
+    assert NAV_DAILY_MOVE == pytest.approx(0.25)
+    assert NAV_ANOMALY_RATIO == pytest.approx(0.05)
+
+
+def test_plausibility_has_nothing_to_judge_on_single_point() -> None:
+    """单点没有相邻变动可判，不越权否决；点数是否够算收益由 clean_nav_series 管。"""
+    assert check_nav_plausibility([{"date": "2026-01-01", "nav": 1.0}]).ok
+    # 空序列是真的没数据，要报错
+    assert not check_nav_plausibility([]).ok
