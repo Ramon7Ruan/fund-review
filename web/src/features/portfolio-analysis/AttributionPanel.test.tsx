@@ -60,6 +60,32 @@ describe("组合收益拆解", () => {
     expect(screen.getByText(/货币、债券基金/)).toBeVisible();
   });
 
+  it("头部标明用的是哪一期披露，读者才能判断数据时点", () => {
+    render(<AttributionPanel data={data()} />);
+    expect(screen.getByText(/2026Q1 披露/)).toBeVisible();
+  });
+
+  it("混了两个披露期时写「披露起」并给只数，不假装只有一期", () => {
+    render(
+      <AttributionPanel
+        data={data({
+          quarter_mix: { "2026年3季度股票投资明细": 3, "2026年2季度股票投资明细": 1 },
+        })}
+      />,
+    );
+    expect(screen.getByText(/2026Q3 披露起（3 只）/)).toBeVisible();
+  });
+
+  it("期次解析不出来时不编标签", () => {
+    render(
+      <AttributionPanel
+        data={data({ quarter_mix: {}, items: [{ ...position(), quarter: "" }] })}
+      />,
+    );
+    // 只断言「期次标签」这种形状不出现，页面别处仍有「只披露前十大」的说明文字
+    expect(screen.queryByText(/^\d{4}Q\d 披露/)).not.toBeInTheDocument();
+  });
+
   it("四个指标齐全：收益、分项合计、残差、未解释占比", () => {
     render(<AttributionPanel data={data()} />);
     expect(screen.getByText("组合收益")).toBeVisible();

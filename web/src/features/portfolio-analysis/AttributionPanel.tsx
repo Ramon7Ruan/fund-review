@@ -205,6 +205,26 @@ function TableRow({ item }: { item: PenetratedPosition }) {
   );
 }
 
+/** 「2026年3季度股票投资明细」→「2026Q3」。取不到就返回空串，不编一个期次出来。 */
+function quarterLabel(quarter: string): string {
+  const match = /(\d{4})\D*?(\d)\s*季度/.exec(quarter);
+  return match ? `${match[1]}Q${match[2]}` : "";
+}
+
+/** 穿透可能混了不同披露期，用只数最多的那期作说明；真实期次逐只标在表格里。 */
+function disclosureLabel(data: PortfolioAttribution): string {
+  const entries = Object.entries(data.quarter_mix ?? {});
+  if (entries.length === 0) {
+    const fromItem = quarterLabel(data.items[0]?.quarter ?? "");
+    return fromItem;
+  }
+  const [quarter, count] = entries.sort((a, b) => b[1] - a[1])[0];
+  const label = quarterLabel(quarter);
+  if (!label) return "";
+  const mixed = entries.length > 1;
+  return mixed ? `${label} 披露起（${count} 只）` : `${label} 披露`;
+}
+
 export function AttributionPanel({ data }: { data: PortfolioAttribution | null }) {
   const [expanded, setExpanded] = useState(false);
   const [showUnavailable, setShowUnavailable] = useState(false);
@@ -239,7 +259,8 @@ export function AttributionPanel({ data }: { data: PortfolioAttribution | null }
         </h2>
         <p className="flex flex-wrap items-center gap-2 type-caption text-ink-600">
           <span>
-            {data.stock_count} 只个股 · 覆盖披露权重 <b className="num">{pct(data.coverage)}</b>
+            {disclosureLabel(data)} · {data.stock_count} 只个股 · 覆盖披露权重{" "}
+            <b className="num">{pct(data.coverage)}</b>
           </span>
           {/* 覆盖率不达标时点明：拆解只看得到前十大，残差会吞掉大部分收益 */}
           {!data.coverage_ok && (
