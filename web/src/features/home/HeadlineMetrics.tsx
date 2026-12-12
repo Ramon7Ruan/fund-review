@@ -47,6 +47,10 @@ export function HeadlineMetrics({ data }: { data: PortfolioResponse }) {
   const exposure = data.exposure;
   const fundCount = Object.keys(data.weights).length;
 
+  // 全部基金都没取到净值时，total_return 是 0，但那是「空组合」不是「不涨不跌」。
+  // 显示成 0.00% 会被读成真实结论（REITs 曾这样显示），所以显式给占位。
+  const noData = data.unavailable_weight >= 1 - 1e-9;
+
   // 区间说明优先用曲线自带的起止。不写「本月」这种模糊说法——
   // 净值区间常常不等于自然月（首末交易日、停牌、净值延迟都会让它偏移）。
   const period = curve ? `${curve.start} 至 ${curve.end}` : "";
@@ -66,13 +70,15 @@ export function HeadlineMetrics({ data }: { data: PortfolioResponse }) {
           <p className="label">区间涨跌</p>
           <p
             data-testid="home-total-return"
-            className={`type-display mt-0.5 ${TONE_CLASS[toneOf(data.total_return)]}`}
+            className={`type-display mt-0.5 ${
+              noData ? "text-ink-500" : TONE_CLASS[toneOf(data.total_return)]
+            }`}
           >
-            {pct(data.total_return, 2, true)}
+            {noData ? "—" : pct(data.total_return, 2, true)}
           </p>
           <p className="mt-2 type-caption text-ink-600">
-            {period || "暂无区间"}
-            {points > 0 ? ` · ${points} 个净值点` : ""}
+            {noData ? "未取到净值，收益与区间暂不可用" : period || "暂无区间"}
+            {!noData && points > 0 ? ` · ${points} 个净值点` : ""}
           </p>
         </div>
 

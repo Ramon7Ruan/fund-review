@@ -24,6 +24,7 @@ from data_pipeline.fallback import SourceChain
 from data_pipeline.fund_store import FundDataStore
 from data_pipeline.sources import akshare_source, danjuan_fund, eastmoney_dividends, fund_catalog
 from data_pipeline.sources.akshare_source import SourceUnavailable
+from engine.codes import normalize_security_code
 from engine.holdings import (
     build_periods,
     period_end_month,
@@ -141,7 +142,7 @@ def load_industry_snapshot(path: Path | None = None) -> dict[str, Any] | None:
     if not isinstance(mapping, dict) or not mapping:
         return None
     return {
-        "map": {str(code).zfill(6): str(industry) for code, industry in mapping.items()},
+        "map": {normalize_security_code(code): str(industry) for code, industry in mapping.items()},
         "as_of": str(payload.get("as_of", "")),
         "source": str(payload.get("source", "snapshot")),
     }
@@ -548,7 +549,7 @@ class DataService:
         self, codes: list[str] | tuple[str, ...], month: str
     ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
         """批量获取持仓个股当月日线。单只失败只记录，不阻塞其他股票。"""
-        wanted = {str(c).zfill(6) for c in codes}
+        wanted = {normalize_security_code(c) for c in codes}
         result: dict[str, list[dict[str, Any]]] = {}
         missing: list[str] = []
         sources: set[str] = set()
@@ -636,7 +637,7 @@ class DataService:
                 ttl_seconds=ttl,
             )
 
-        wanted = {str(c).zfill(6) for c in codes}
+        wanted = {normalize_security_code(c) for c in codes}
         subset = {c: mapping[c] for c in sorted(wanted) if c in mapping}
         snapshot_codes: list[str] = []
         if wanted - subset.keys() and source == "akshare.sw":
@@ -852,7 +853,7 @@ class DataService:
 
         缓存键带窗口与该开关（v4）：否则旧缓存会把含基金公告的结果返回给组合。
         """
-        codes = sorted({str(c).zfill(6) for c in holding_codes})
+        codes = sorted({normalize_security_code(c) for c in holding_codes})
         flag = "1" if include_fund_notices else "0"
         key = f"events:v4:{fund_code}:{month}:{window}:{flag}:{','.join(codes)}"
         cached = self.cache.get(key)

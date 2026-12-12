@@ -11,6 +11,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from engine.codes import normalize_security_code
 from engine.holdings.types import ChangeStatus, HoldingChange, HoldingPeriod
 
 TOP_N = 10
@@ -121,9 +122,12 @@ def select_comparable_periods(
 
 
 def _normalize_code(value: Any) -> str:
-    """纯数字代码补足 6 位；非数字（测试或特殊代码）保持原样。"""
-    code = str(value).strip()
-    return code.zfill(6) if code.isdigit() else code
+    """代码归一：只有 A 股短码补零，港股 5 位与美股字母原样保留。
+
+    早期无条件 `zfill(6)` 会把 `00700`（腾讯）变成 `000700`，
+    两期比较时把港股当成另一只 A 股。
+    """
+    return normalize_security_code(value)
 
 
 def compute_holding_changes(

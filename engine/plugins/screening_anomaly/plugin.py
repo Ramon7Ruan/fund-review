@@ -12,15 +12,23 @@ from __future__ import annotations
 from dataclasses import asdict
 
 from engine.attribution.events import DISCLAIMER
+from engine.codes import normalize_security_code
 from engine.runtime import AlgorithmPlugin, PluginContext, PluginResult
 from engine.screening import detect_anomalies
 
 
 def run(ctx: PluginContext) -> PluginResult:
     holdings = ctx.data.get("holdings") or []
-    codes = [str(row.get("code", "")).zfill(6) for row in holdings if row.get("code")]
+    codes = [normalize_security_code(row.get("code")) for row in holdings if row.get("code")]
     names = {
-        str(row.get("code", "")).zfill(6): str(row.get("name", ""))
+        normalize_security_code(row.get("code")): str(row.get("name", ""))
+        for row in holdings
+        if row.get("code")
+    }
+
+    # 基金内权重：异动要按对组合的影响筛，低权重持仓的涨跌不该占位置
+    weights = {
+        normalize_security_code(row.get("code")): float(row.get("weight") or 0.0)
         for row in holdings
         if row.get("code")
     }
@@ -33,6 +41,7 @@ def run(ctx: PluginContext) -> PluginResult:
         notices=ctx.data.get("events_yearly") or None,
         fund_code=str(ctx.fund.get("code", "")),
         holding_codes=codes,
+        weights=weights,
     )
 
     if not found:

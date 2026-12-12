@@ -18,6 +18,7 @@ from api.report import render_portfolio
 from api.schemas import PortfolioRequest, PortfolioResponse
 from data_pipeline.service import DataService, window_bounds
 from data_pipeline.sources.akshare_source import SourceUnavailable
+from engine.codes import normalize_security_code
 from engine.portfolio import (
     build_attribution,
     build_holdings_detail,
@@ -284,6 +285,7 @@ def _build_anomalies(
     industry_map: dict[str, str],
     month: str,
     quotes: dict[str, list[dict]],
+    weights: dict[str, float],
     service: DataService,
     errors: list[str],
 ) -> dict[str, Any]:
@@ -305,10 +307,19 @@ def _build_anomalies(
         }
 
     names = {
-        str(row["code"]): str(row.get("name") or row["code"])
+        normalize_security_code(row["code"]): str(row.get("name") or row["code"])
         for rows in holdings_map.values()
         for row in rows
     }
+    # 穿透权重：同一只股票可能被多只基金持有，权重累加。
+    # 异动按「对组合的影响」排序才有意义——0.9% 权重的股票涨停只影响 9bp。
+    weight_by_code: dict[str, float] = {}
+    for fund_code, fund_weight in weights.items():
+        for row in holdings_map.get(fund_code, []):
+            code = normalize_security_code(row.get("code"))
+            weight_by_code[code] = weight_by_code.get(code, 0.0) + fund_weight * float(
+                row.get("weight") or 0.0
+            )
 
     industry_bars: dict[str, list[dict]] = {}
     industries = sorted({value for value in industry_map.values() if value})
@@ -342,6 +353,7 @@ def _build_anomalies(
         fund_code="",
         holding_codes=stock_codes,
         notice_window_label="1 月",
+        weights=weight_by_code,
     )
     return {
         "items": [asdict(item) for item in found],
@@ -476,6 +488,7 @@ def portfolio_review(
                 industry_map,
                 payload.month,
                 quotes,
+                weights,
                 service,
                 errors,
             )

@@ -133,3 +133,26 @@ describe("首页指标砖里的行业口径", () => {
     expect(screen.queryByText(/本月/)).not.toBeInTheDocument();
   });
 });
+
+
+describe("全部基金取不到净值时的占位", () => {
+  it("显示「—」而不是 0.00%，避免被读成「不涨不跌」", () => {
+    render(
+      <HeadlineMetrics data={snapshot({ unavailable_weight: 1, total_return: 0, curve: null })} />,
+    );
+    expect(screen.getByTestId("home-total-return")).toHaveTextContent("—");
+    expect(screen.getByTestId("home-total-return")).not.toHaveTextContent("0.00%");
+  });
+
+  it("占位时说明原因，不写「暂无区间」这种含糊话", () => {
+    render(
+      <HeadlineMetrics data={snapshot({ unavailable_weight: 1, total_return: 0, curve: null })} />,
+    );
+    expect(screen.getByText(/未取到净值/)).toBeVisible();
+  });
+
+  it("部分基金不可用时仍显示真实收益，只有全不可用才占位", () => {
+    render(<HeadlineMetrics data={snapshot({ unavailable_weight: 0.3 })} />);
+    expect(screen.getByTestId("home-total-return")).not.toHaveTextContent("—");
+  });
+});

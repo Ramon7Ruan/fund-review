@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from data_pipeline.sources.akshare_guard import serialized
+from engine.codes import is_a_share, normalize_security_code
 
 # 个股公告接口在 1.20.65 才改成 symbol/indicator/start_date/end_date 签名；
 # 更早版本是 security/symbol/begin_date/end_date，直接调用会 TypeError。
@@ -156,8 +157,14 @@ def fetch_fund_basic(code: str) -> dict[str, Any]:
 
 
 def market_symbol(code: str) -> str:
-    """把 6 位代码补成新浪/腾讯需要的带市场前缀形式。"""
-    code = str(code).zfill(6)
+    """把 A 股 6 位代码拼成新浪/腾讯需要的带市场前缀形式。
+
+    非 A 股代码（港股 5 位、美股字母）直接判不可用：补零会把它变成
+    另一只 A 股。见 `engine/codes.py` 的说明。
+    """
+    code = normalize_security_code(code)
+    if not is_a_share(code):
+        raise SourceUnavailable(f"仅支持 A 股行情：{code!r}")
     if code.startswith(("60", "68", "9")):
         return f"sh{code}"
     return f"sz{code}"

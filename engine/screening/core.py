@@ -228,6 +228,13 @@ def _detect_notice(
     return found, notes
 
 
+#: 个股异动进入清单的最小组合影响（绝对值 × 权重）。10bp 约等于
+#: 一只 2% 权重股票涨跌 5%，或 10% 权重股票涨跌 1%。
+MIN_IMPACT = 0.001
+#: 公告没有幅度，用权重下限近似：低于 1% 的持仓，其公告对组合无解释力。
+MIN_WEIGHT_FOR_NOTICE = 0.01
+
+
 def detect_anomalies(
     quotes: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
     rule: AnomalyRule | None = None,
@@ -239,6 +246,9 @@ def detect_anomalies(
     fund_code: str = "",
     holding_codes: Sequence[str] | None = None,
     notice_window_label: str = "1 年",
+    weights: Mapping[str, float] | None = None,
+    min_impact: float = MIN_IMPACT,
+    min_weight_for_notice: float = MIN_WEIGHT_FOR_NOTICE,
 ) -> tuple[tuple[Anomaly, ...], tuple[str, ...]]:
     """按规则筛选异动。返回 `(异动记录, 口径说明)`。
 
@@ -252,6 +262,11 @@ def detect_anomalies(
     - `notices`：公告原始记录
     - `fund_code` / `holding_codes`：判定公告「直接相关」的范围
     - `notice_window_label`：公告实际抓取窗口的文案（单基金 1 年、组合首页 1 月）
+    - `weights`：`{code: 该股在组合中的权重}`。给了就按**影响**过滤：
+      个股涨跌幅 × 权重不足 `min_impact` 的不报——一只 0.9% 权重的股票涨停
+      只带来 9bp 的组合波动，不该占异动卡的位置。公告没有幅度，
+      改用权重下限 `min_weight_for_notice` 近似。
+      不给则不过滤（保持旧行为，便于单测直接构造）。
 
     `volume` / `relative` 两类规则本轮不实现（见开发计划 §1.2）。
     """
@@ -291,4 +306,41 @@ def detect_anomalies(
     else:
         notes.append("公告异动：没有公告数据，未检测")
 
+    if weights:
+        found, dropped = _apply_impact_floor(found, weights, min_impact, min_weight_for_notice)
+        if dropped:
+            notes.append(
+                f"已过滤 {dropped} 条对组合影响不足的异动"
+                f"（个股涨跌幅 × 权重 < {min_impact:.1%}，公告按权重 < "
+                f"{min_weight_for_notice:.0%} 判定）"
+            )
+
     return tuple(found), tuple(notes)
+
+
+def _apply_impact_floor(
+    found: list[Anomaly],
+    weights: Mapping[str, float],
+    min_impact: float,
+    min_weight_for_notice: float,
+) -> tuple[list[Anomaly], int]:
+    """按「对组合的实际影响」过滤异动。
+
+    不按绝对权重一刀切：同样是涨停，10% 权重的持仓影响 1%，0.9% 的只有 9bp，
+    前者要报、后者不该占位置。公告没有幅度，退化为权重下限。
+    """
+    kept: list[Anomaly] = []
+    dropped = 0
+    for item in found:
+        weight = float(weights.get(item.code, 0.0) or 0.0)
+        if item.kind == "notice":
+            keep = weight >= min_weight_for_notice
+        elif item.kind == "price":
+            keep = abs(float(item.value)) * weight >= min_impact
+        else:  # 行业异动按行业聚合，没有单股权重
+            keep = True
+        if keep:
+            kept.append(item)
+        else:
+            dropped += 1
+    return kept, dropped

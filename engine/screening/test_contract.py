@@ -292,3 +292,80 @@ def test_all_three_kinds_together() -> None:
     kinds = {item.kind for item in found}
     assert kinds == {"price", "industry", "notice"}
     assert len(notes) >= 3
+
+
+# ---------- 影响门槛（v0.9.4）----------
+
+
+def _price_quotes(move: float) -> dict[str, list[dict]]:
+    return {
+        "600519": [
+            {"date": "2026-11-03", "close": 100.0},
+            {"date": "2026-11-04", "close": 100.0 * (1 + move)},
+        ]
+    }
+
+
+def test_impact_floor_drops_low_weight_move() -> None:
+    """0.9% 权重的股票涨停只影响 9bp，不该占异动的位置。"""
+    found, notes = detect_anomalies(
+        quotes=_price_quotes(0.10),
+        weights={"600519": 0.009},
+    )
+    assert found == ()
+    assert any("已过滤" in note for note in notes)
+
+
+def test_impact_floor_keeps_meaningful_move() -> None:
+    """同样是涨停，10% 权重影响 1%，要报。"""
+    found, _ = detect_anomalies(
+        quotes=_price_quotes(0.10),
+        weights={"600519": 0.10},
+    )
+    assert len(found) == 1
+    assert found[0].kind == "price"
+
+
+def test_impact_floor_keeps_big_move_on_small_weight() -> None:
+    """权重 2%、涨 20% → 影响 40bp，超过 10bp 门槛，保留。"""
+    found, _ = detect_anomalies(
+        quotes=_price_quotes(0.20),
+        weights={"600519": 0.02},
+    )
+    assert len(found) == 1
+
+
+def test_without_weights_nothing_is_filtered() -> None:
+    """不传权重时保持旧行为：单测可以直接构造数据，不受门槛影响。"""
+    found, notes = detect_anomalies(quotes=_price_quotes(0.10))
+    assert len(found) == 1
+    assert not any("已过滤" in note for note in notes)
+
+
+def test_notice_floor_uses_weight_not_magnitude() -> None:
+    """公告没有幅度，用权重下限近似：0.5% 的持仓公告不报。"""
+    notice = {
+        "code": "600519",
+        "title": "贵州茅台:关于回购公司股份的公告",
+        "date": "2026-11-28",
+        "url": "https://data.eastmoney.com/notices/detail/600519/x.html",
+        "event_type": "stock_notice",
+    }
+    dropped, notes = detect_anomalies(
+        quotes=_price_quotes(0.0),
+        notices=[notice],
+        fund_code="",
+        holding_codes=["600519"],
+        weights={"600519": 0.005},
+    )
+    assert dropped == ()
+    assert any("已过滤" in note for note in notes)
+
+    kept, _ = detect_anomalies(
+        quotes=_price_quotes(0.0),
+        notices=[notice],
+        fund_code="",
+        holding_codes=["600519"],
+        weights={"600519": 0.05},
+    )
+    assert any(item.kind == "notice" for item in kept)

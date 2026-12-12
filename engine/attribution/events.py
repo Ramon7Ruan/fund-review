@@ -15,6 +15,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from engine.codes import normalize_security_code
+
 DISCLAIMER = "事件与涨跌同时出现只代表时间上的相关性，不代表因果关系，不构成投资建议。"
 EMPTY_TEXT = "本期未检索到与持仓直接相关且可核验的公开事件"
 
@@ -94,7 +96,9 @@ def filter_events(
 
     ISO 日期字符串可以直接字典序比较，不必转成 date 对象。
     """
-    allowed = {str(fund_code).zfill(6)} | {str(c).zfill(6) for c in holding_codes}
+    allowed = {normalize_security_code(fund_code)} | {
+        normalize_security_code(c) for c in holding_codes
+    }
     seen: set[tuple[str, str, str]] = set()
     kept: list[EventItem] = []
     dropped = 0
