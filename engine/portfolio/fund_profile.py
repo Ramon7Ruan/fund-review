@@ -83,6 +83,10 @@ def _window_points(points: Sequence[Mapping[str, Any]], month: str) -> list[dict
 def annualized_volatility(points: Sequence[Mapping[str, Any]]) -> float | None:
     """日收益的样本标准差 × sqrt(252)。不足两个点返回 ``None``。
 
+    **前提：``points`` 必须按日期升序。** 本函数不做排序——相邻配对是按列表
+    顺序取的，乱序输入会变成随机配对，波动率静默算错且不会报错。调用链上
+    ``get_nav_adjusted`` 已按日期升序返回，``_window_points`` 过滤时也不改变顺序。
+
     用样本标准差（``ddof=1``）。n≈250 时与总体标准差相差约 0.2%，
     实测不影响任何一只基准基金的档位。
     """
@@ -96,7 +100,11 @@ def annualized_volatility(points: Sequence[Mapping[str, Any]]) -> float | None:
 
 
 def max_drawdown(points: Sequence[Mapping[str, Any]]) -> float | None:
-    """窗口内复权指数的最大回撤（负数或 0）。不足两个点返回 ``None``。"""
+    """窗口内复权指数的最大回撤（负数或 0）。不足两个点返回 ``None``。
+
+    **前提：``points`` 必须按日期升序。** 回撤的定义依赖时间顺序——拿乱序的
+    点算「峰值到谷底」会得到偏小甚至 0 的回撤，且不会报错。上游已保证升序。
+    """
     values = [float(point["total_return_index"]) for point in points]
     if len(values) < 2:
         return None
@@ -137,6 +145,8 @@ def risk_level(
     窗口内不足 ``MIN_TRADING_DAYS`` 个交易日时档位为 ``None``，
     ``vol`` / ``max_drawdown`` 也一并给 ``None``——数据不足就是不足，
     不要按现有天数折算出一个不可靠的数。
+
+    ``points`` 需按日期升序（下游的波动率与回撤都按列表顺序取相邻点）。
     """
     window = _window_points(points, month)
     days = len(window)
