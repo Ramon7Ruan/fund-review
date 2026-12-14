@@ -4,6 +4,7 @@ import { PeonyBackdrop } from "./components/PeonyBackdrop";
 import { HomePage } from "./pages/HomePage";
 import { PluginsPage } from "./pages/PluginsPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
+import { StylePage } from "./pages/StylePage";
 import { Workbench } from "./pages/Workbench";
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
@@ -34,6 +35,9 @@ export default function App() {
             <NavLink to="/portfolio" className={navClass}>
               组合分析
             </NavLink>
+            <NavLink to="/style" className={navClass}>
+              风格自审
+            </NavLink>
             <NavLink to="/workbench" className={navClass}>
               工作台
             </NavLink>
@@ -48,6 +52,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/portfolio" element={<PortfolioPage />} />
+          <Route path="/style" element={<StylePage />} />
           <Route path="/workbench" element={<Workbench />} />
           <Route path="/plugins" element={<PluginsPage />} />
         </Routes>
