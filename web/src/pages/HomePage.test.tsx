@@ -45,6 +45,7 @@ const SNAPSHOT: PortfolioResponse = {
   attribution: null,
   holdings_detail: null,
   momentum: null,
+  fund_profiles: [],
 };
 
 describe("首页", () => {

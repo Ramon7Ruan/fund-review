@@ -25,6 +25,7 @@ from engine.portfolio import (
     compute_portfolio_exposure,
     penetrate_portfolio,
 )
+from engine.portfolio.fund_profile import build_fund_profile
 from engine.portfolio.momentum import compute_momentum
 from engine.returns import compute_portfolio_curve, compute_portfolio_return
 from engine.screening import detect_anomalies
@@ -84,6 +85,65 @@ def _fetch_holdings_one(
         return code, [], {}, f"{code} 持仓不可用：{exc}"
     except Exception as exc:  # noqa: BLE001 - 同上
         return code, [], {}, f"{code} 持仓抓取失败：{type(exc).__name__}: {exc}"
+
+
+def _fetch_full_index(code: str, service: DataService) -> tuple[list[dict], str | None]:
+    """取单只基金的**全历史**复权净值指数。
+
+    风险档要近 1 年，而 ``_fetch_nav_one`` 只取当月点，所以这里另取一次。
+    ``get_nav_adjusted`` 内部的净值与分红都带缓存，这里**不产生新的网络请求**。
+    """
+    try:
+        rows, _meta = service.get_nav_adjusted(code)
+    except SourceUnavailable as exc:
+        return [], f"{code} 复权净值不可用：{exc}"
+    except Exception as exc:  # noqa: BLE001 - 单只失败不能拖垮组合
+        return [], f"{code} 复权净值抓取失败：{type(exc).__name__}: {exc}"
+    return rows, None
+
+
+def _build_fund_profiles(
+    codes: list[str],
+    month: str,
+    index_map: dict[str, list[dict]],
+    holdings_map: dict[str, list[dict]],
+    service: DataService,
+    errors: list[str],
+) -> list[dict]:
+    """每只基金一份风格画像（v0.9 M3）。
+
+    **始终计算**，不进 ``include`` 判断：前端的风控适配卡不能因为用户没勾
+    exposure 就拿不到画像。持仓没取时集中度给 ``null``，不为画像新增抓取。
+
+    类型取**名录口径**（``service.get_fund_type``），不是 ``get_fund`` 的雪球口径：
+    权益敞口映射表按名录建，两套标签混用会大量落到「未知」。
+    """
+    profiles: list[dict] = []
+    for code in codes:
+        try:
+            fund_type = service.get_fund_type(code)
+        except Exception:  # noqa: BLE001 - 类型拿不到只影响敞口，不影响风险档
+            fund_type = ""
+
+        points: list[dict] = []
+        if index_map.get(code):
+            points, error = _fetch_full_index(code, service)
+            if error:
+                errors.append(error)
+        # 净值不可用时 risk_level 为 null，但**权益敞口照常给**：
+        # 它来自基金类型，与净值是否取到无关。给 null 会把这只基金排除在
+        # 权益合计之外，系统性低估组合的权益敞口。
+
+        profiles.append(
+            build_fund_profile(
+                code,
+                points,
+                holdings_map.get(code) or [],
+                fund_type,
+                month=month,
+            )
+        )
+    return profiles
 
 
 def _curve_payload(curve: Any) -> dict[str, Any]:
@@ -446,6 +506,9 @@ def portfolio_review(
     attribution: dict[str, Any] | None = None
     holdings_detail: dict[str, Any] | None = None
 
+    # 画像要用它：未请求持仓时保持空 dict，集中度给 null
+    holdings_map: dict[str, list[dict]] = {}
+
     need_holdings = (
         "exposure" in include
         or "anomalies" in include
@@ -516,6 +579,10 @@ def portfolio_review(
                 if "holdings_detail" in include:
                     holdings_detail = build_holdings_detail(penetrated)
 
+    fund_profiles = _build_fund_profiles(
+        codes, payload.month, index_map, holdings_map, service, errors
+    )
+
     notes.append(
         f"串行抓取完成 {fetch_meta['completed']}/{fetch_meta['requested']}，"
         f"失败 {fetch_meta['failed']}"
@@ -548,6 +615,7 @@ def portfolio_review(
         attribution=attribution,
         holdings_detail=holdings_detail,
         momentum=momentum,
+        fund_profiles=fund_profiles,
     )
 
 

@@ -123,6 +123,10 @@ class PortfolioResponse(BaseModel):
     holdings_detail: dict[str, Any] | None = None
     # 动量摘要（涨跌天数与极值）。只依赖 curve。
     momentum: dict[str, Any] | None = None
+    # ---------- v0.9 投资风格自审 ----------
+    # 每只基金一份风格画像（风险档 / 权益敞口 / 持仓集中度）。
+    # **始终返回**，不受 include 影响：风控适配卡不能因为用户没勾 exposure 就拿不到。
+    fund_profiles: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class PluginResultPayload(BaseModel):

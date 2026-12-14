@@ -247,6 +247,25 @@ export interface PortfolioMomentum {
   worst_day: { date: string; return: number };
 }
 
+/**
+ * 单只基金的风格画像（v0.9 M3）。
+ *
+ * 三项指标都可能是 null，含义各不相同，不要混为一谈：
+ * - `risk_level: null` —— 净值不足 200 个交易日，历史太短不评级
+ * - `equity_exposure: null` —— 名录类型未知，不是「没有权益」
+ * - `holding_concentration: null` —— 没有股票持仓披露（债券/货币），不是「低集中度」
+ */
+export interface FundProfile {
+  fund_code: string;
+  risk_level: number | null;
+  risk_basis: { vol: number | null; max_drawdown: number | null; days: number };
+  /** 按基金类型估算，不是实测仓位 */
+  equity_exposure: number | null;
+  equity_source: string;
+  holding_concentration: { top10_weight: number; top3_industry_share: number | null } | null;
+  holding_concentration_band: "low" | "mid" | "high" | null;
+}
+
 export interface PortfolioResponse {
   month: string;
   status: string;
@@ -266,6 +285,8 @@ export interface PortfolioResponse {
   attribution: PortfolioAttribution | null;
   holdings_detail: PortfolioHoldingsDetail | null;
   momentum: PortfolioMomentum | null;
+  /** 每只基金一份风格画像。**始终返回**，不受 include 影响。 */
+  fund_profiles: FundProfile[];
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

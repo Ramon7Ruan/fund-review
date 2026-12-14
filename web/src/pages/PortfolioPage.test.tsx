@@ -210,6 +210,7 @@ describe("组合分析页接收首页带过来的持仓", () => {
       attribution: null,
       holdings_detail: null,
       momentum: null,
+      fund_profiles: [],
     });
     render(
       <MemoryRouter
