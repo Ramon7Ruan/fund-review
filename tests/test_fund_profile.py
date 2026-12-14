@@ -222,3 +222,20 @@ def test_build_profile_with_unknown_type_and_no_holdings() -> None:
     assert profile["holding_concentration"] is None
     assert profile["holding_concentration_band"] is None
     assert profile["risk_level"] is None
+
+
+def test_band_is_not_flipped_by_float_accumulation_noise() -> None:
+    """回归：判档前必须 round，否则同一份数据在不同 Python 版本下结论不同。
+
+    CI 用 Python 3.11，`sum()` 对 float 是朴素累加，十份 0.04 得 0.39999999999999997；
+    本地 3.13 用补偿求和得 0.4。前者判 low、后者判 mid——PR #55 的后端 CI 就是挂在这条上。
+    """
+    rows = [{"code": f"{600000 + i}", "weight": 0.04, "industry": f"行业{i}"} for i in range(10)]
+    _, band = holding_concentration(rows)
+    assert band == "mid"
+
+    # 直接喂一个带噪声的值，确认判档前已归一（不带行业，避免 top3 干扰）
+    noisy = [{"code": "600000", "weight": 0.39999999999999997, "industry": ""}]
+    concentration, noisy_band = holding_concentration(noisy)
+    assert concentration["top10_weight"] == pytest.approx(0.4)
+    assert noisy_band == "mid"

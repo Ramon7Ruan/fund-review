@@ -176,7 +176,10 @@ def holding_concentration(
         return None, None
 
     weights = [float(row.get("weight") or 0.0) for row in rows]
-    top10_weight = sum(weights)
+    # 先 round 再判档：权重来自披露数据（4 位小数），求和的浮点噪声不该翻转阈值。
+    # Python 3.12 起 sum() 对 float 用补偿求和，3.11 是朴素累加——同样十份 0.04，
+    # 3.13 得 0.4（判 mid），3.11 得 0.39999999999999997（判 low），CI 因此挂过。
+    top10_weight = round(sum(weights), 6)
 
     by_industry: dict[str, float] = {}
     for row in rows:
@@ -189,7 +192,7 @@ def holding_concentration(
         mapped_total = sum(by_industry.values())
         if mapped_total > 0:
             top3 = sorted(by_industry.values(), reverse=True)[:3]
-            top3_share = sum(top3) / mapped_total
+            top3_share = round(sum(top3) / mapped_total, 6)
 
     bands = [_concentration_band(top10_weight)]
     if top3_share is not None:
