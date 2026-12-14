@@ -32,6 +32,7 @@ function snapshot(overrides: Partial<PortfolioResponse> = {}): PortfolioResponse
     attribution: null,
     holdings_detail: null,
     momentum: null,
+    fund_profiles: [],
     ...overrides,
   };
 }

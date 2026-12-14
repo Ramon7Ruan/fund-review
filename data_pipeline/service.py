@@ -234,6 +234,18 @@ class DataService:
             self.cache.set(CATALOG_KEY, catalog, ttl_seconds=CATALOG_TTL_SECONDS)
             return catalog
 
+    def get_fund_type(self, code: str) -> str:
+        """名录（东财口径）里的基金类型；查不到返回空串。
+
+        **不要用 ``get_fund(code)["type"]`` 代替**：后者优先走雪球，
+        标签粒度与名录不同（雪球给「股票型-普通」「债券型-长期纯债」，
+        名录给「股票型」「债券型-长债」），且雪球对场内代码不稳定。
+        权益敞口映射表按**名录**口径建（`engine/portfolio/equity_exposure_map.py`），
+        用另一套标签会大量落到「未知」。
+        """
+        entry = self._fund_catalog().get(str(code).zfill(6)) or {}
+        return str(entry.get("type") or "")
+
     def get_fund(self, code: str) -> dict[str, Any]:
         """基金基本信息。
 
