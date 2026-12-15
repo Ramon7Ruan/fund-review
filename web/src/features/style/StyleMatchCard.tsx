@@ -1,7 +1,12 @@
 /**
- * 组合页「风格适配」卡片：三项检查状态 + 偏离清单。
+ * 组合页「风格适配」卡片：你的风格 × 持仓风格 + 三项检查 + 偏离清单。
  *
- * 位置按 PRD §7.2：摘要区之后、收益拆解之前——先回答「合不合适」，再看「钱怎么赚的」。
+ * 位置：组合页标题之下、分析网格之前（用户要求放到显眼位置；原 PRD §7.2 的
+ * 「摘要区之后、收益拆解之前」被此举覆盖，逻辑与口径不变）。
+ *
+ * 第一屏要一眼回答两件事：**持仓的基金风格是什么、你自己的风格是什么、两者是否相符**——
+ * 左边「你的风格（动物）」、右边「持仓风格（档位别名 + 构成）」、中间是档位关系结论；
+ * 下方两行光谱把两者落在同一把尺子上（两行各自标点，同档时也不重叠）。
  *
  * 三条界面口径：
  *   1. **不给总分**。只有「3 项中 N 项通过」，没有 72 分这种数字（PRD §11 已定）。
@@ -18,14 +23,17 @@ import { Link } from "react-router-dom";
 
 import type { FundProfile, PortfolioResponse } from "../../core/api";
 
-import { ANIMALS } from "./animals";
+import { ANIMALS, SPECTRUM, SPECTRUM_LEFT, SPECTRUM_RIGHT } from "./animals";
 import {
   matchPortfolioResponse,
+  tierAlias,
   type CheckResult,
   type Deviation,
+  type RiskCheck,
   type StyleMatchResult,
 } from "./match";
 import { loadStyleProfile, profileAgeNotice, type StyleProfile } from "./profile";
+import { tierIndex } from "./scoring";
 
 interface StyleMatchCardProps {
   weights: Record<string, number>;
@@ -67,6 +75,129 @@ function statusLabel(check: CheckResult): string {
   return STATUS_LABEL[check.status];
 }
 
+const VERDICT_LABEL: Record<CheckResult["status"], string> = {
+  pass: "相符",
+  over: "偏高",
+  under: "偏低",
+  unknown: "无法判断",
+};
+
+const VERDICT_CLASS: Record<CheckResult["status"], string> = {
+  pass: "border-ink-200 bg-white text-ink-900",
+  over: "border-amber-200 bg-amber-50 text-amber-800",
+  under: "border-amber-200 bg-amber-50 text-amber-800",
+  unknown: "border-ink-200 bg-white text-ink-500",
+};
+
+/** 头部一句话：持仓加权档相对你的档案怎么走。只说档位差，不写评价。 */
+function verdictNote(risk: RiskCheck): string {
+  const gap = risk.gap;
+  if (gap === null) return "持仓净值不足一年等，暂不能评级";
+  if (gap === 0) return "与你的风格同档";
+  const steps = Math.abs(gap);
+  const dir = gap > 0 ? "高" : "低";
+  return steps <= 1 ? `比你的风格${dir} ${steps} 档 · 在容差内` : `比你的风格${dir} ${steps} 档`;
+}
+
+/** 第一屏：你的风格｜档位关系｜持仓风格。并排放在同一行（窄屏纵排）。 */
+function StyleHeadline({ match, profile }: { match: StyleMatchResult; profile: StyleProfile }) {
+  const mine = ANIMALS[profile.tier];
+  const holdingTier = match.risk.portfolioTier;
+  const mix = match.holdingTierShares;
+
+  return (
+    <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-stretch">
+      <div className="rounded-lg bg-ink-100/60 p-4">
+        <p className="label">你的风格</p>
+        <p data-testid="style-mine" className="mt-1 type-h1 text-ink-900">
+          {mine.name}
+        </p>
+        <p className="mt-1 type-caption leading-relaxed text-ink-600">{mine.line}</p>
+      </div>
+
+      <div className="flex flex-row items-center justify-center gap-2 text-center md:flex-col md:px-2">
+        <span
+          data-testid="style-verdict"
+          className={`rounded-full border px-3 py-1 type-h3 ${VERDICT_CLASS[match.risk.status]}`}
+        >
+          {VERDICT_LABEL[match.risk.status]}
+        </span>
+        <p className="type-caption text-ink-600">{verdictNote(match.risk)}</p>
+      </div>
+
+      <div className="rounded-lg bg-ink-100/60 p-4">
+        <p className="label">持仓风格</p>
+        <p data-testid="style-holding" className="mt-1 type-h1 text-ink-900">
+          {holdingTier === null ? "无法判断" : tierAlias(holdingTier)}
+        </p>
+        <p className="mt-1 type-caption leading-relaxed text-ink-600">
+          {holdingTier === null ? "暂时算不出加权档" : "按各基金风险档 × 权重加权估算"}
+        </p>
+        {mix.length > 1 && (
+          <p className="mt-1 type-caption text-ink-600">
+            持仓构成：{mix.map((item) => `${tierAlias(item.tier)} ${pct(item.weight, 0)}`).join(" · ")}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 两行光谱：你的风格与持仓风格各占一行，同一把尺子对照（同档也不会叠字）。 */
+function SpectrumCompare({
+  profileTier,
+  holdingTier,
+}: {
+  profileTier: StyleProfile["tier"];
+  holdingTier: number | null;
+}) {
+  const mineIndex = tierIndex(profileTier);
+  const holdingIndex = holdingTier === null ? null : holdingTier - 1;
+
+  return (
+    <div data-testid="style-spectrum" className="rounded-lg bg-ink-100/40 p-4">
+      <div className="grid grid-cols-5 text-center type-caption">
+        {SPECTRUM.map((animal, index) => (
+          <span
+            key={animal.tier}
+            className={
+              index === mineIndex || index === holdingIndex
+                ? "font-medium text-ink-900"
+                : "text-ink-600"
+            }
+          >
+            {animal.name}
+          </span>
+        ))}
+      </div>
+      <div className="relative mt-1 h-6">
+        <div className="absolute inset-x-0 top-2 h-px bg-ink-300" />
+        <span
+          className="absolute top-3 -translate-x-1/2 whitespace-nowrap type-caption text-ink-700"
+          style={{ left: `${(mineIndex + 0.5) * 20}%` }}
+        >
+          ▲ 你的风格
+        </span>
+      </div>
+      {holdingIndex !== null && (
+        <div className="relative mt-1 h-6">
+          <div className="absolute inset-x-0 top-2 h-px bg-ink-300" />
+          <span
+            className="absolute top-3 -translate-x-1/2 whitespace-nowrap type-caption text-ink-700"
+            style={{ left: `${(holdingIndex + 0.5) * 20}%` }}
+          >
+            ▲ 持仓风格
+          </span>
+        </div>
+      )}
+      <div className="mt-1 flex justify-between type-caption text-ink-600">
+        <span>{SPECTRUM_LEFT}</span>
+        <span>{SPECTRUM_RIGHT}</span>
+      </div>
+    </div>
+  );
+}
+
 function DeviationDetail({ item }: { item: Deviation }) {
   return (
     <>
@@ -84,17 +215,14 @@ function DeviationDetail({ item }: { item: Deviation }) {
 }
 
 function ResultBody({ match, profile }: { match: StyleMatchResult; profile: StyleProfile }) {
-  const animal = ANIMALS[profile.tier];
   const unknownCount = 3 - match.judgedCount;
   const hasDeviations = match.deviations.length > 0;
   const ageNotice = profileAgeNotice(profile.answeredAt);
 
   return (
     <>
-      <p className="text-sm leading-relaxed text-ink-700">
-        你的档案是 <b className="text-ink-900">{animal.name}</b>
-        （{animal.line}），下面是这份组合与它的三项对照。
-      </p>
+      <StyleHeadline match={match} profile={profile} />
+      <SpectrumCompare profileTier={profile.tier} holdingTier={match.risk.portfolioTier} />
       {ageNotice && <p className="type-caption text-ink-600">{ageNotice}</p>}
 
       <p
@@ -218,10 +346,8 @@ export function StyleMatchCard({ weights, profiles, meta, profile }: StyleMatchC
         </h2>
         {active && (
           <p className="type-caption text-ink-600">
-            {/* 只写动物名，不写 R 编号：用户记不住 R4，只记得住「比我高两档的那个」 */}
-            档案：{ANIMALS[active.tier].name} ·{" "}
             <Link to="/style" className="underline underline-offset-2 hover:text-ink-900">
-              重测
+              重测风格问卷
             </Link>
           </p>
         )}

@@ -39,6 +39,32 @@ export interface HoldingInput {
   basis?: { vol: number | null; max_drawdown: number | null; days?: number } | null;
 }
 
+/** 持仓档位构成：每个档位占「已知档位基金权重」的比例。 */
+export interface TierShare {
+  tier: number;
+  weight: number;
+}
+
+/**
+ * 持仓的档位构成（按档位降序）。
+ *
+ * 分母是「已知档位基金的权重」，与加权档同口径——缺档位的基金不按 0 算，
+ * 否则会把构成拉偏。只用于展示「持仓里各档各占多少」，不参与检查。
+ */
+export function holdingTierShares(holdings: HoldingInput[]): TierShare[] {
+  const known = holdings.filter((item) => item.risk_level !== null);
+  const total = known.reduce((sum, item) => sum + item.weight, 0);
+  if (total <= 0) return [];
+  const byTier = new Map<number, number>();
+  for (const item of known) {
+    const tier = item.risk_level as number;
+    byTier.set(tier, (byTier.get(tier) ?? 0) + item.weight);
+  }
+  return [...byTier.entries()]
+    .map(([tier, weight]) => ({ tier, weight: weight / total }))
+    .sort((a, b) => b.tier - a.tier);
+}
+
 export interface RiskCheck {
   kind: "risk";
   status: CheckStatus;
@@ -111,6 +137,8 @@ export interface StyleMatchResult {
   deviations: Deviation[];
   /** 行为 × 风险交叉，最多一条；未作答或未触发时为 null */
   behaviorCross: Deviation | null;
+  /** 持仓档位构成（按档位降序），用于头部「持仓风格」展示 */
+  holdingTierShares: TierShare[];
 }
 
 /** 显式四舍五入：2.5 → 3。加 1e-9 抵消浮点误差（如 0.1×3 类的累加）。 */
@@ -468,6 +496,7 @@ export function matchPortfolio(
     judgedCount: checks.filter((check) => check.status !== "unknown").length,
     deviations,
     behaviorCross: behaviorDeviation(profile, risk, riskSummary),
+    holdingTierShares: holdingTierShares(holdings),
   };
 }
 

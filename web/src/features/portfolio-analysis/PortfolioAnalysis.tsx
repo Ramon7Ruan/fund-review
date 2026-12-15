@@ -178,6 +178,11 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
         </p>
       )}
 
+      {/* 风格适配前置到页面最上方：先回答「持仓风格 vs 你的风格合不合适」，
+          再看收益、回撤与拆解（用户要求把结果放在显眼位置；覆盖 PRD §7.2 原顺序）。
+          无档案时组件自身降级为引导卡，不影响本页其余分析。 */}
+      <StyleMatchCard weights={data.weights} profiles={data.fund_profiles} meta={data.meta} />
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-4">
           <section className="card space-y-4" aria-labelledby="portfolio-summary">
@@ -280,11 +285,6 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
               totalReturn={data.total_return}
             />
           </Card>
-
-          {/* v0.9：风格适配（PRD §7.2）——摘要区之后、收益拆解之前，
-              先回答「合不合适」，再看「钱怎么赚的」。无档案时组件自身降级为引导卡，
-              不影响本页其余分析。 */}
-          <StyleMatchCard weights={data.weights} profiles={data.fund_profiles} meta={data.meta} />
 
           {/* v0.8：穿透到个股的收益拆解与持仓明细。共用后端同一份穿透结果，
               拆解按贡献排、明细按权重排，不重复展示同一批数字。 */}

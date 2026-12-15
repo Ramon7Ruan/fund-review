@@ -351,7 +351,7 @@ describe("组合分析结果区", () => {
     expect(await screen.findByRole("heading", { name: "组合概览" })).toBeVisible();
   });
 
-  it("风格适配卡在分项贡献之后、收益拆解之前；无档案时给引导入口", async () => {
+  it("风格适配卡前置在页面顶部（组合概览之前）；无档案时给引导入口", async () => {
     vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
     renderPortfolio();
     fillPortfolio();
@@ -361,12 +361,14 @@ describe("组合分析结果区", () => {
     // 无档案：引导卡，不影响本页其余分析
     expect(within(card).getByRole("link", { name: "开始风格问卷" })).toBeVisible();
 
+    const summary = screen.getByRole("heading", { name: "组合概览" }).closest("section")!;
     const contribution = screen.getByRole("heading", { name: "分项贡献" }).closest("section")!;
     const attribution = screen.getByRole("heading", { name: "收益拆解（穿透）" }).closest("section")!;
     const follows = (a: Node, b: Node) =>
       (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    // PRD §7.2：摘要区之后、收益拆解之前——先回答合不合适，再看钱怎么赚的
-    expect(follows(contribution, card)).toBe(true);
+    // 显眼位置：页面标题之下、组合概览（分析网格）之前，也在分项贡献与收益拆解之前
+    expect(follows(card, summary)).toBe(true);
+    expect(follows(card, contribution)).toBe(true);
     expect(follows(card, attribution)).toBe(true);
   });
 

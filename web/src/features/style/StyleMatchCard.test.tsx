@@ -130,4 +130,47 @@ describe("风格适配卡", () => {
     expect(screen.queryByRole("link", { name: "开始风格问卷" })).toBeNull();
     expect(screen.getByText(/问卷是 2024-01 做的，情况有变化可以重测/)).toBeVisible();
   });
+
+  it("显眼位置并列展示「你的风格」与「持仓风格」，并给出档位关系", () => {
+    // 档案 R2（大象）× 全仓 110022（狼档）→ 持仓高出 2 档
+    renderCard({ "110022": 1 }, [fund()], profile("R2"));
+
+    expect(screen.getByText("你的风格")).toBeVisible();
+    expect(screen.getByText("持仓风格")).toBeVisible();
+    expect(screen.getByTestId("style-mine")).toHaveTextContent("大象");
+    expect(screen.getByTestId("style-holding")).toHaveTextContent("狼档");
+    expect(screen.getByTestId("style-verdict")).toHaveTextContent("偏高");
+    expect(screen.getByText("比你的风格高 2 档")).toBeVisible();
+    // 同一把尺子：两行光谱各自标出「你的风格」与「持仓风格」
+    const spectrum = screen.getByTestId("style-spectrum");
+    expect(spectrum).toHaveTextContent("企鹅");
+    expect(spectrum).toHaveTextContent("狮子");
+    expect(spectrum).toHaveTextContent("▲ 你的风格");
+    expect(spectrum).toHaveTextContent("▲ 持仓风格");
+  });
+
+  it("持仓由多档基金组成时写出构成，并给出同档结论", () => {
+    // 0.6×狮子(5) + 0.4×企鹅(1) = 3.4 → 加权 3（猫档），与档案 R3 同档
+    renderCard(
+      { "110022": 0.6, "003095": 0.4 },
+      [
+        fund({ fund_code: "110022", risk_level: 5, equity_exposure: 0.8 }),
+        fund({ fund_code: "003095", risk_level: 1, equity_exposure: 0.05 }),
+      ],
+      profile("R3"),
+    );
+
+    expect(screen.getByTestId("style-holding")).toHaveTextContent("猫档");
+    expect(screen.getByTestId("style-verdict")).toHaveTextContent("相符");
+    expect(screen.getByText("与你的风格同档")).toBeVisible();
+    expect(screen.getByText("持仓构成：狮子档 60% · 企鹅档 40%")).toBeVisible();
+  });
+
+  it("画像缺失时持仓风格与结论都显示「无法判断」，不编一个档位", () => {
+    renderCard({ "110022": 1 }, [], profile("R2"));
+
+    expect(screen.getByTestId("style-holding")).toHaveTextContent("无法判断");
+    expect(screen.getByTestId("style-verdict")).toHaveTextContent("无法判断");
+    expect(screen.queryByText("▲ 持仓风格")).toBeNull();
+  });
 });
