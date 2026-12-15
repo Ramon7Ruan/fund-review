@@ -116,4 +116,18 @@ describe("风格适配卡", () => {
     expect(note).toHaveTextContent(/敞口未知、未计入合计的基金：003095（50\.00%）/);
     expect(note).toHaveTextContent("空出来的部分是类型未知，不是「没有权益」");
   });
+
+  // #53 独有：档案超过 12 个月仍按已答档案照常展示结果，不退回引导卡；
+  // 同时按 #52 的 profileAgeNotice 给出「可以重测」提示，但不阻塞本页分析。
+  it("档案超过 12 个月时照常显示结果并提示可重测", () => {
+    renderCard(
+      { "110022": 1 },
+      [fund()],
+      profile("R2", { answeredAt: "2024-01-15T00:00:00.000Z" }),
+    );
+
+    expect(screen.getByTestId("style-match-count")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "开始风格问卷" })).toBeNull();
+    expect(screen.getByText(/问卷是 2024-01 做的，情况有变化可以重测/)).toBeVisible();
+  });
 });
