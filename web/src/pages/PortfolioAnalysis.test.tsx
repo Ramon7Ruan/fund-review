@@ -350,4 +350,62 @@ describe("组合分析结果区", () => {
 
     expect(await screen.findByRole("heading", { name: "组合概览" })).toBeVisible();
   });
+
+  it("风格适配卡在分项贡献之后、收益拆解之前；无档案时给引导入口", async () => {
+    vi.spyOn(api, "portfolio").mockResolvedValue(SNAPSHOT);
+    renderPortfolio();
+    fillPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
+
+    const card = (await screen.findByRole("heading", { name: "风格适配" })).closest("section")!;
+    // 无档案：引导卡，不影响本页其余分析
+    expect(within(card).getByRole("link", { name: "开始风格问卷" })).toBeVisible();
+
+    const contribution = screen.getByRole("heading", { name: "分项贡献" }).closest("section")!;
+    const attribution = screen.getByRole("heading", { name: "收益拆解（穿透）" }).closest("section")!;
+    const follows = (a: Node, b: Node) =>
+      (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    // PRD §7.2：摘要区之后、收益拆解之前——先回答合不合适，再看钱怎么赚的
+    expect(follows(contribution, card)).toBe(true);
+    expect(follows(card, attribution)).toBe(true);
+  });
+
+  it("fund_profiles 带入页面：行业暴露表每只基金出徽章", async () => {
+    const withProfiles: PortfolioResponse = {
+      ...SNAPSHOT,
+      fund_profiles: [
+        {
+          fund_code: "110022",
+          risk_level: 4,
+          risk_basis: { vol: 0.1618, max_drawdown: -0.2731, days: 242 },
+          equity_exposure: 0.9,
+          equity_source: "type_estimate",
+          holding_concentration: { top10_weight: 0.72, top3_industry_share: 0.5 },
+          holding_concentration_band: "high",
+        },
+        {
+          fund_code: "003095",
+          risk_level: 5,
+          risk_basis: { vol: 0.3364, max_drawdown: -0.2337, days: 242 },
+          equity_exposure: 0.8,
+          equity_source: "type_estimate",
+          holding_concentration: null,
+          holding_concentration_band: null,
+        },
+      ],
+    };
+    vi.spyOn(api, "portfolio").mockResolvedValue(withProfiles);
+    renderPortfolio();
+    fillPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
+
+    const badge = await screen.findByTestId("fund-badge-110022");
+    expect(badge).toHaveTextContent("狼档");
+    expect(badge).toHaveTextContent("按类型估算");
+    expect(screen.getByTestId("fund-badge-003095")).toHaveTextContent("狮子档");
+    // 519674 没有画像（不在 fund_profiles 里）→ 不出徽章，但代码照常显示
+    expect(screen.queryByTestId("fund-badge-519674")).toBeNull();
+    // 页面别处（分项贡献、暴露表）也出现该代码，所以按数量断言而不是取唯一元素
+    expect(screen.getAllByText("519674").length).toBeGreaterThan(0);
+  });
 });

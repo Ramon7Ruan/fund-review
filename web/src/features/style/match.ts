@@ -169,7 +169,10 @@ function riskCheck(holdings: HoldingInput[], profile: StyleProfile): RiskCheck {
       profileTier,
       gap: null,
       knownWeight: 0,
-      message: "没有可用的风险档：这些基金的净值都不足一年，暂不评级。",
+      message:
+        holdings.length === 0
+          ? "没有持仓：组合里还没有基金，暂不评级。"
+          : "没有可用的风险档：这些基金的净值都不足一年，暂不评级。",
     };
   }
 

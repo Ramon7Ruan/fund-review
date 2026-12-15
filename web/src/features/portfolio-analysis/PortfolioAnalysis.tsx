@@ -20,6 +20,7 @@ import { CurvePanel } from "./CurvePanel";
 import { HoldingsDetail } from "./HoldingsDetail";
 import { MomentumCard } from "./MomentumCard";
 import { ExposurePanel } from "./ExposurePanel";
+import { StyleMatchCard } from "../style/StyleMatchCard";
 import { num, pct, toneOf, TONE_CLASS } from "./format";
 import { PortfolioExport } from "./PortfolioExport";
 
@@ -280,6 +281,11 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
             />
           </Card>
 
+          {/* v0.9：风格适配（PRD §7.2）——摘要区之后、收益拆解之前，
+              先回答「合不合适」，再看「钱怎么赚的」。无档案时组件自身降级为引导卡，
+              不影响本页其余分析。 */}
+          <StyleMatchCard weights={data.weights} profiles={data.fund_profiles} />
+
           {/* v0.8：穿透到个股的收益拆解与持仓明细。共用后端同一份穿透结果，
               拆解按贡献排、明细按权重排，不重复展示同一批数字。 */}
           <AttributionPanel data={data.attribution} />
@@ -293,7 +299,7 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
           >
             {data.exposure ? (
               <>
-                <ExposurePanel exposure={data.exposure} />
+                <ExposurePanel exposure={data.exposure} profiles={data.fund_profiles} />
                 {Math.abs(coverageGap) > 1e-6 && (
                   <p className="text-xs text-amber-700">
                     覆盖 + 未覆盖与 1 − 现金权重相差 {pct(coverageGap)}，属数据异常，已按原样展示。

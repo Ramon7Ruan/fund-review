@@ -8,7 +8,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { PortfolioExposure } from "../../core/api";
+import type { FundProfile, PortfolioExposure } from "../../core/api";
 
 const { setOption } = vi.hoisted(() => ({ setOption: vi.fn() }));
 
@@ -91,5 +91,31 @@ describe("组合行业暴露面板", () => {
     expect(within(funds).getByText("2026年3季度股票投资明细")).toBeVisible();
     expect(within(funds).getByText("2026年1季度股票投资明细")).toBeVisible();
     expect(within(funds).getByText("净值不可用，权重计入未覆盖部分")).toBeVisible();
+  });
+
+  it("传入 profiles 时在基金代码格显示风格徽章；不传时保持原样（v0.9 接线）", () => {
+    const profiles: FundProfile[] = [
+      {
+        fund_code: "110022",
+        risk_level: 4,
+        risk_basis: { vol: 0.1618, max_drawdown: -0.2731, days: 242 },
+        equity_exposure: 0.9,
+        equity_source: "type_estimate",
+        holding_concentration: { top10_weight: 0.72, top3_industry_share: 0.5 },
+        holding_concentration_band: "high",
+      },
+    ];
+    const { rerender } = render(<ExposurePanel exposure={EXPOSURE} profiles={profiles} />);
+
+    const badge = screen.getByTestId("fund-badge-110022");
+    expect(badge).toHaveTextContent("狼档");
+    expect(badge).toHaveTextContent("按类型估算");
+    // 没有画像的基金不出徽章（不是出空徽章）
+    expect(screen.queryByTestId("fund-badge-003095")).toBeNull();
+
+    // 不传 profiles：与 v0.9 之前完全一致
+    rerender(<ExposurePanel exposure={EXPOSURE} />);
+    expect(screen.queryByTestId("fund-badge-110022")).toBeNull();
+    expect(screen.getByText("110022")).toBeVisible();
   });
 });

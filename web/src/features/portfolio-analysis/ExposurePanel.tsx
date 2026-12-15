@@ -4,6 +4,9 @@
  * 口径来自后端 exposure（契约 4.8）：Σ(基金权重 × 该基金披露行业权重)，
  * 「未映射」单列，coverage + uncovered = 1 − cash_weight。
  * 披露期可能各基金不同，所以逐只标注，不做「同期」合并。
+ *
+ * 可选 `profiles`（v0.9 M4）：传入后每只基金第二行显示风格徽章（v0.9 契约 4.10）。
+ * 不传时行为与 v0.9 之前完全一致——旧调用方与既有测试不受影响。
  */
 
 import * as echarts from "echarts";
@@ -11,7 +14,8 @@ import type { EChartsOption } from "echarts";
 import { useEffect, useMemo, useRef } from "react";
 
 import { TermNote } from "../../components/TermNote";
-import type { PortfolioExposure } from "../../core/api";
+import type { FundProfile, PortfolioExposure } from "../../core/api";
+import { FundBadge } from "../style/FundBadge";
 
 import { pct } from "./format";
 
@@ -100,9 +104,21 @@ function ExposureChart({ exposure }: { exposure: PortfolioExposure }) {
   );
 }
 
-export function ExposurePanel({ exposure }: { exposure: PortfolioExposure }) {
+export function ExposurePanel({
+  exposure,
+  profiles = [],
+}: {
+  exposure: PortfolioExposure;
+  /** 可选：风格画像。不传时表格与现在完全一致（徽章不显示） */
+  profiles?: FundProfile[];
+}) {
   const stockWeight = 1 - exposure.cash_weight;
   const mapped = Math.max(exposure.coverage - exposure.unmapped_weight, 0);
+  // 画像按代码索引；成像缺失（旧后端 / 未请求）时 map 为空，单元格只显示代码
+  const profileByCode = useMemo(
+    () => new Map(profiles.map((profile) => [profile.fund_code, profile])),
+    [profiles],
+  );
 
   return (
     <div className="space-y-4">
@@ -197,19 +213,30 @@ export function ExposurePanel({ exposure }: { exposure: PortfolioExposure }) {
             </tr>
           </thead>
           <tbody className="table-body">
-            {exposure.funds.map((fund) => (
-              <tr key={fund.fund_code}>
-                <td className="font-mono">{fund.fund_code}</td>
-                <td className="table-cell-num">{pct(fund.weight)}</td>
-                <td className="type-caption text-ink-700">
-                  {fund.quarter || "披露期未提供"}
-                </td>
-                <td className="table-cell-num">{pct(fund.coverage)}</td>
-                <td className={`type-caption ${fund.available ? "text-ink-600" : "text-amber-700"}`}>
-                  {fund.available ? "可用" : fund.note || "不可用"}
-                </td>
-              </tr>
-            ))}
+            {exposure.funds.map((fund) => {
+              const profile = profileByCode.get(fund.fund_code);
+              return (
+                <tr key={fund.fund_code}>
+                  <td className="font-mono">
+                    {fund.fund_code}
+                    {profile && (
+                      // 徽章放在代码下方第二行：窄表格里不撑宽第一列，口径随徽章自带
+                      <div className="mt-1 font-sans">
+                        <FundBadge profile={profile} />
+                      </div>
+                    )}
+                  </td>
+                  <td className="table-cell-num">{pct(fund.weight)}</td>
+                  <td className="type-caption text-ink-700">
+                    {fund.quarter || "披露期未提供"}
+                  </td>
+                  <td className="table-cell-num">{pct(fund.coverage)}</td>
+                  <td className={`type-caption ${fund.available ? "text-ink-600" : "text-amber-700"}`}>
+                    {fund.available ? "可用" : fund.note || "不可用"}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
