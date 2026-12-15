@@ -18,7 +18,7 @@
  * 没有档案时不要调用本模块：调用方先判空，界面走引导卡（PRD §6.3）。
  */
 
-import type { FundProfile, PortfolioResponse } from "../../core/api";
+import type { FundProfile } from "../../core/api";
 
 import { ANIMALS } from "./animals";
 import type { StyleProfile } from "./profile";
@@ -29,7 +29,6 @@ export type CheckStatus = "pass" | "over" | "under" | "unknown";
 /** 参与匹配的最小持仓结构。由 `holdingsFrom` 从组合响应里拼出来。 */
 export interface HoldingInput {
   fund_code: string;
-  name?: string;
   /** 组合内占比，0–1（不含现金） */
   weight: number;
   risk_level: number | null;
@@ -119,8 +118,6 @@ export function roundHalfUp(value: number): number {
 }
 
 const pctText = (ratio: number, digits = 0): string => `${(ratio * 100).toFixed(digits)}%`;
-const pointsText = (gap: number): string =>
-  gap < 0.01 ? "不足 0.01 个百分点" : `${gap.toFixed(2)} 个百分点`;
 
 /** 档位 1–5 → 「狼档」。基金只说档位别名，不说「这只基金是狼的性格」（PRD §3.1.1）。 */
 export function tierAlias(level: number | null): string {
@@ -132,35 +129,29 @@ export function tierAlias(level: number | null): string {
  * 组合响应 → 匹配输入。画像缺失的基金保留行，但两个指标都是 null（未知，不是 0）。
  *
  * `profiles` 在契约里是「始终返回」，但真跑起来会遇到三种空值：后端旧版本没这个字段、
- * 代理返回残缺 JSON、本地桩数据漏写。风险档和权益敞口按已有画像比对，
- * 单只基金占比仍可使用组合权重。
+ * 代理返回残缺 JSON、本地桩数据漏写。这里统一收敛成空数组——一只画像都没有时三项检查
+ * 全判「无法判断」，卡片照样渲染；不收敛就是 `undefined.map` 抛错，整页组合分析白屏。
  */
 export function holdingsFrom(
   weights: Record<string, number>,
-  profiles?: FundProfile[] | null,
-  meta?: PortfolioResponse["meta"],
+  profiles: FundProfile[],
 ): HoldingInput[] {
   const list = Array.isArray(profiles) ? profiles : [];
-  const byCode = new Map(
-    list
-      .filter((profile) => typeof profile?.fund_code === "string")
-      .map((profile) => [profile.fund_code, profile]),
-  );
+  const byCode = new Map(list.map((profile) => [profile.fund_code, profile]));
   return Object.entries(weights).map(([fund_code, weight]) => {
     const profile = byCode.get(fund_code);
-    const info = meta?.[fund_code];
-    const name =
-      info && typeof info === "object" && "name" in info && typeof info.name === "string"
-        ? info.name.trim()
-        : undefined;
-    const basis = profile?.risk_basis;
     return {
       fund_code,
-      name,
       weight,
       risk_level: profile?.risk_level ?? null,
       equity_exposure: profile?.equity_exposure ?? null,
-      basis: basis ?? null,
+      basis: profile
+        ? {
+            vol: profile.risk_basis.vol,
+            max_drawdown: profile.risk_basis.max_drawdown,
+            days: profile.risk_basis.days,
+          }
+        : null,
     };
   });
 }
@@ -181,7 +172,7 @@ function riskCheck(holdings: HoldingInput[], profile: StyleProfile): RiskCheck {
       message:
         holdings.length === 0
           ? "没有持仓：组合里还没有基金，暂不评级。"
-          : "没有可用的基金风险档，暂无法比对。",
+          : "没有可用的风险档：这些基金的净值都不足一年，暂不评级。",
     };
   }
 
@@ -240,7 +231,7 @@ function equityCheck(holdings: HoldingInput[], profile: StyleProfile): EquityChe
       knownWeight: 0,
       totalWeight,
       unknownFunds,
-      message: "没有可用的基金权益敞口，暂无法比对。",
+      message: "没有可用的权益敞口：这些基金的类型都无法映射到敞口表，暂不能比对。",
     };
   }
 
@@ -259,7 +250,7 @@ function equityCheck(holdings: HoldingInput[], profile: StyleProfile): EquityChe
       knownWeight,
       totalWeight,
       unknownFunds,
-      message: `组合权益约 ${pctText(equityTotal, 2)}，比档案区间 ${range[0]}%–${range[1]}% 的上限高 ${pointsText(equityPct - range[1])}。`,
+      message: `组合权益约 ${pctText(equityTotal)}，高于适合区间 ${range[0]}%–${range[1]}%。`,
     };
   }
   if (equityPct < range[0] - 1e-9) {
@@ -272,7 +263,7 @@ function equityCheck(holdings: HoldingInput[], profile: StyleProfile): EquityChe
       knownWeight,
       totalWeight,
       unknownFunds,
-      message: `组合权益约 ${pctText(equityTotal, 2)}，比档案区间 ${range[0]}%–${range[1]}% 的下限低 ${pointsText(range[0] - equityPct)}。`,
+      message: `组合权益约 ${pctText(equityTotal)}，低于适合区间 ${range[0]}%–${range[1]}%。`,
     };
   }
   return {
@@ -327,13 +318,25 @@ function singleCheck(holdings: HoldingInput[], profile: StyleProfile): SingleChe
     cap,
     breaches,
     largest,
-    message: `${breaches.length} 只基金单只占比超过你的上限 ${cap}%，最大超出 ${pointsText(breaches[0].weight * 100 - cap)}。`,
+    message: `${breaches.length} 只基金单只占比超过你的上限 ${cap}%。`,
   };
 }
 
 /** 偏离清单里的单只基金描述：代码 + 权重 + 该维度的依据 */
-function holdingLabel(item: Pick<HoldingInput, "fund_code" | "name">): string {
-  return item.name ? `${item.name}（${item.fund_code}）` : item.fund_code;
+function riskDriverText(item: HoldingInput): string {
+  const parts = [`${item.fund_code} 占 ${pctText(item.weight, 2)}，${tierAlias(item.risk_level)}`];
+  const vol = item.basis?.vol;
+  const drawdown = item.basis?.max_drawdown;
+  if (typeof vol === "number") parts.push(`年化波动 ${pctText(vol, 2)}`);
+  if (typeof drawdown === "number") parts.push(`最大回撤 ${pctText(drawdown, 2)}`);
+  return parts.join("，");
+}
+
+function equityDriverText(item: HoldingInput): string {
+  const exposure = item.equity_exposure;
+  return exposure === null
+    ? `${item.fund_code} 占 ${pctText(item.weight, 2)}，敞口未知（不参与合计）`
+    : `${item.fund_code} 占 ${pctText(item.weight, 2)}，权益约 ${pctText(exposure)}（按类型估算）`;
 }
 
 function riskDeviation(check: RiskCheck, holdings: HoldingInput[]): Deviation | null {
@@ -341,25 +344,13 @@ function riskDeviation(check: RiskCheck, holdings: HoldingInput[]): Deviation | 
   const over = check.status === "over";
   const profileTier = check.profileTier;
 
-  // 档差乘以权重，表示每只基金对加权档偏离的影响。
+  // 是谁把组合拉偏的：方向一致、且与档案档位确有差距的，按权重排
   const drivers = holdings
-    .flatMap((item) => {
-      if (item.risk_level === null || item.weight <= 0) return [];
-      const gap = item.risk_level - profileTier;
-      return (over ? gap > 0 : gap < 0) ? [{ item, gap }] : [];
-    })
-    .sort((a, b) => b.item.weight * Math.abs(b.gap) - a.item.weight * Math.abs(a.gap))
+    .filter((item) => item.risk_level !== null)
+    .filter((item) => (over ? (item.risk_level as number) > profileTier : (item.risk_level as number) < profileTier))
+    .sort((a, b) => b.weight - a.weight)
     .slice(0, 2)
-    .map(({ item, gap }) => {
-      const parts = [
-        `${holdingLabel(item)} 占 ${pctText(item.weight, 2)}，${tierAlias(item.risk_level)}，风险比你的${tierAlias(profileTier)}${over ? "高" : "低"} ${Math.abs(gap)} 档`,
-      ];
-      const vol = item.basis?.vol;
-      const drawdown = item.basis?.max_drawdown;
-      if (typeof vol === "number") parts.push(`年化波动 ${pctText(vol, 2)}`);
-      if (typeof drawdown === "number") parts.push(`最大回撤 ${pctText(drawdown, 2)}`);
-      return `${parts.join("，")}。这部分权重会${over ? "拉高" : "拉低"}组合加权风险档。`;
-    });
+    .map(riskDriverText);
 
   return {
     dimension: "risk",
@@ -367,8 +358,8 @@ function riskDeviation(check: RiskCheck, holdings: HoldingInput[]): Deviation | 
     headline: check.message,
     drivers,
     why: over
-      ? "组合里较高风险档的基金占有一定权重，净值波动会传导到组合。加权档仅反映各基金的档位和权重。"
-      : "档位来自基金的历史波动和回撤。较低档位的持仓让组合对高波动基金的暴露较少。",
+      ? "加权档只按各基金档位折算，没有考虑分散化；档位最高的那只，回撤通常就是整个组合的体验。"
+      : "偏保守是主动选择，不是失误。这里只说明它与你的档案档位不一致，不构成调整建议。",
   };
 }
 
@@ -376,19 +367,15 @@ function equityDeviation(check: EquityCheck, holdings: HoldingInput[]): Deviatio
   if (check.status !== "over" && check.status !== "under") return null;
   const over = check.status === "over";
 
-  const boundary = check.range[over ? 1 : 0];
-  const drivers = holdings
-    .flatMap((item) => {
-      const exposure = item.equity_exposure;
-      if (exposure === null || item.weight <= 0) return [];
-      const gap = exposure * 100 - boundary;
-      return (over ? gap > 0 : gap < 0) ? [{ item, exposure, gap }] : [];
-    })
-    .sort((a, b) => b.item.weight * Math.abs(b.gap) - a.item.weight * Math.abs(a.gap))
+  const drivers = [...holdings]
+    .filter((item) => item.equity_exposure !== null)
+    .sort((a, b) =>
+      over
+        ? (b.equity_exposure as number) * b.weight - (a.equity_exposure as number) * a.weight
+        : (a.equity_exposure as number) * a.weight - (b.equity_exposure as number) * b.weight,
+    )
     .slice(0, 2)
-    .map(({ item, exposure, gap }) =>
-      `${holdingLabel(item)} 占 ${pctText(item.weight, 2)}，权益约 ${pctText(exposure, 2)}（按类型估算），比组合权益区间${over ? "上限高" : "下限低"} ${pointsText(Math.abs(gap))}。这部分权重会${over ? "抬高" : "压低"}组合的权益敞口估算。`,
-    );
+    .map(equityDriverText);
 
   return {
     dimension: "equity",
@@ -396,14 +383,14 @@ function equityDeviation(check: EquityCheck, holdings: HoldingInput[]): Deviatio
     headline: check.message,
     drivers,
     why: over
-      ? "在已知敞口的持仓里，组合对权益市场涨跌的暴露高于档案区间上限。"
-      : "在已知敞口的持仓里，组合对权益市场涨跌的暴露低于档案区间下限。",
+      ? "权益仓位决定下跌时的幅度，超出区间意味着组合波动可能超过你能接受的最大回撤。"
+      : "权益之外的部分（债券、货币）收益空间更小；这也是选择，不是缺陷。",
   };
 }
 
 function singleDeviation(check: SingleCheck, holdings: HoldingInput[]): Deviation | null {
-  if (check.status !== "over" || check.cap === null) return null;
-  const cap = check.cap;
+  if (check.status !== "over") return null;
+  const cap = check.cap ?? 0;
   return {
     dimension: "single",
     direction: "over",
@@ -411,9 +398,11 @@ function singleDeviation(check: SingleCheck, holdings: HoldingInput[]): Deviatio
     drivers: check.breaches.map((breach) => {
       const item = holdings.find((holding) => holding.fund_code === breach.fund_code);
       const excess = breach.weight * 100 - cap;
-      return `${holdingLabel(item ?? breach)} 占 ${pctText(breach.weight, 2)}，超出上限 ${pointsText(excess)}。它的净值变动会按这部分权重计入组合收益。`;
+      return `${breach.fund_code} 占 ${pctText(breach.weight, 2)}，超出上限 ${excess.toFixed(2)} 个百分点${
+        item ? `，${tierAlias(item.risk_level)}` : ""
+      }`;
     }),
-    why: "单只基金占比越大，同样幅度的净值变动对组合收益的影响越大。",
+    why: "单只占比过高时，它的波动会直接决定整个组合的体验，哪怕其他基金都很稳。",
   };
 }
 
@@ -422,23 +411,20 @@ function singleDeviation(check: SingleCheck, holdings: HoldingInput[]): Deviatio
  * 触发条件必须同时成立——行为是「下跌倾向清仓/减仓」且组合比档案激进 ≥2 档；
  * 行为未作答（null）时不生成，也不拿「你未作答」当一条偏离（那是噪音）。
  */
-function behaviorDeviation(
-  profile: StyleProfile,
-  check: RiskCheck,
-  riskItems: Deviation | null,
-): Deviation | null {
+function behaviorDeviation(profile: StyleProfile, check: RiskCheck): Deviation | null {
   const label = profile.behaviorLabel;
   if (!label) return null;
   const sellsOnDownturn = label.includes("离场") || label.includes("清仓") || label.includes("减仓");
   if (!sellsOnDownturn) return null;
-  if (!riskItems || check.portfolioTier === null || check.gap === null || check.gap < 2) return null;
+  if (check.portfolioTier === null) return null;
+  if (check.portfolioTier - check.profileTier < 2) return null;
 
   return {
     dimension: "behavior",
     direction: "over",
-    headline: `你在问卷中选择了「${label}」。组合加权${tierAlias(check.portfolioTier)}，比你的${tierAlias(check.profileTier)}高 ${check.gap} 档。`,
-    drivers: riskItems.drivers,
-    why: "出现较大波动时，这类持仓的净值变化可能更容易触发你在问卷中提到的减仓或离场倾向。",
+    headline: `你的行为习惯是「${label}」，而组合比你的档案激进 ${check.gap} 档。`,
+    drivers: [],
+    why: "这两件事单独看都没问题，放在一起时，剧烈波动最容易让人做出事后后悔的决定。",
   };
 }
 
@@ -452,9 +438,8 @@ export function matchPortfolio(
   const single = singleCheck(holdings, profile);
   const checks: CheckResult[] = [risk, equity, single];
 
-  const riskSummary = riskDeviation(risk, holdings);
   const deviations = [
-    riskSummary,
+    riskDeviation(risk, holdings),
     equityDeviation(equity, holdings),
     singleDeviation(single, holdings),
   ].filter((item): item is Deviation => item !== null);
@@ -467,20 +452,16 @@ export function matchPortfolio(
     passedCount: checks.filter((check) => check.status === "pass").length,
     judgedCount: checks.filter((check) => check.status !== "unknown").length,
     deviations,
-    behaviorCross: behaviorDeviation(profile, risk, riskSummary),
+    behaviorCross: behaviorDeviation(profile, risk),
   };
 }
 
 /** 便捷入口：直接从组合响应拼输入，省得调用方各写一份映射。 */
 export function matchPortfolioResponse(
   profile: StyleProfile,
-  data: {
-    weights: Record<string, number>;
-    fund_profiles?: FundProfile[] | null;
-    meta?: PortfolioResponse["meta"];
-  },
+  data: { weights: Record<string, number>; fund_profiles: FundProfile[] },
 ): StyleMatchResult {
-  return matchPortfolio(profile, holdingsFrom(data.weights, data.fund_profiles, data.meta));
+  return matchPortfolio(profile, holdingsFrom(data.weights, data.fund_profiles));
 }
 
 export interface FundBadgeText {

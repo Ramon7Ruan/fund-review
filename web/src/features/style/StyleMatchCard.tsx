@@ -16,7 +16,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
-import type { FundProfile, PortfolioResponse } from "../../core/api";
+import type { FundProfile } from "../../core/api";
 
 import { ANIMALS } from "./animals";
 import {
@@ -25,13 +25,11 @@ import {
   type Deviation,
   type StyleMatchResult,
 } from "./match";
-import { loadStyleProfile, profileAgeNotice, type StyleProfile } from "./profile";
+import { loadStyleProfile, type StyleProfile } from "./profile";
 
 interface StyleMatchCardProps {
   weights: Record<string, number>;
-  profiles?: FundProfile[] | null;
-  /** 组合响应的元数据提供基金名称，缺少名称时用代码标识。 */
-  meta?: PortfolioResponse["meta"];
+  profiles: FundProfile[];
   /** 测试与复用入口：不传则读本地档案 */
   profile?: StyleProfile | null;
 }
@@ -67,19 +65,15 @@ function statusLabel(check: CheckResult): string {
   return STATUS_LABEL[check.status];
 }
 
-function DeviationDetail({ item }: { item: Deviation }) {
+function DeviationItem({ item }: { item: Deviation }) {
   return (
-    <>
+    <li className="rounded-lg bg-ink-100/50 p-3 text-xs leading-relaxed text-ink-700">
       <p className="font-medium text-ink-900">{item.headline}</p>
-      <p className="mt-1 text-ink-500">{item.why}</p>
       {item.drivers.length > 0 && (
-        <ul aria-label="影响这项偏离的基金" className="mt-2 list-disc space-y-1 pl-4 text-ink-700">
-          {item.drivers.map((driver) => (
-            <li key={driver}>{driver}</li>
-          ))}
-        </ul>
+        <p className="mt-1 text-ink-600">其中：{item.drivers.join("；")}</p>
       )}
-    </>
+      <p className="mt-1 text-ink-500">{item.why}</p>
+    </li>
   );
 }
 
@@ -87,7 +81,6 @@ function ResultBody({ match, profile }: { match: StyleMatchResult; profile: Styl
   const animal = ANIMALS[profile.tier];
   const unknownCount = 3 - match.judgedCount;
   const hasDeviations = match.deviations.length > 0;
-  const ageNotice = profileAgeNotice(profile.answeredAt);
 
   return (
     <>
@@ -95,7 +88,6 @@ function ResultBody({ match, profile }: { match: StyleMatchResult; profile: Styl
         你的档案是 <b className="text-ink-900">{animal.name}</b>
         （{animal.line}），下面是这份组合与它的三项对照。
       </p>
-      {ageNotice && <p className="type-caption text-ink-600">{ageNotice}</p>}
 
       <p
         data-testid="style-match-count"
@@ -127,26 +119,17 @@ function ResultBody({ match, profile }: { match: StyleMatchResult; profile: Styl
       </ul>
 
       {/* 权益合计的分母口径：必须写出覆盖率，未知敞口的基金单列（PRD §6.1.1） */}
-      {match.risk.knownWeight > 0 && match.risk.knownWeight < match.equity.totalWeight - 1e-9 && (
-        <p className="text-xs leading-relaxed text-ink-600">
-          {`组合加权风险档基于 ${pct(match.risk.knownWeight / match.equity.totalWeight)} 的基金权重估算。`}
-        </p>
-      )}
-      {(match.equity.equityTotal !== null || match.equity.unknownFunds.length > 0) && (
+      {match.equity.equityTotal !== null && (
         <p
           data-testid="style-equity-coverage"
           className="rounded-lg bg-ink-100/60 p-3 text-xs leading-relaxed text-ink-600"
         >
-          {match.equity.equityTotal === null
-            ? "当前持仓暂无可用于合计的权益敞口"
-            : `权益合计基于 ${pct(match.equity.coverage)} 的权重估算`}
+          {`权益合计基于 ${pct(match.equity.coverage)} 的权重估算`}
           {match.equity.unknownFunds.length > 0
             ? `；敞口未知、未计入合计的基金：${match.equity.unknownFunds
                 .map((fund) => `${fund.fund_code}（${pct(fund.weight)}）`)
-                .join("、")}。`
+                .join("、")}。空出来的部分是类型未知，不是「没有权益」。`
             : "；全部持仓都有可用的类型映射。"}
-          {match.equity.equityTotal !== null && match.equity.unknownFunds.length > 0 &&
-            "空出来的部分是类型未知，不是「没有权益」。"}
         </p>
       )}
 
@@ -155,21 +138,12 @@ function ResultBody({ match, profile }: { match: StyleMatchResult; profile: Styl
         {hasDeviations ? (
           <ul className="space-y-2">
             {match.deviations.map((item) => (
-              <li
-                key={item.dimension}
-                className="rounded-lg bg-ink-100/50 p-3 text-xs leading-relaxed text-ink-700"
-              >
-                <DeviationDetail item={item} />
-              </li>
+              <DeviationItem key={item.dimension} item={item} />
             ))}
           </ul>
         ) : (
           <p className="text-xs leading-relaxed text-ink-500">
-            {unknownCount === 0
-              ? "三项检查都在档案范围内。"
-              : match.judgedCount > 0
-                ? "可判断的项目均在档案范围内。"
-                : "当前没有足够的数据列出偏离。"}
+            三项检查都在容差内，没有需要说明的偏离。
           </p>
         )}
       </div>
@@ -180,13 +154,14 @@ function ResultBody({ match, profile }: { match: StyleMatchResult; profile: Styl
           className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-xs leading-relaxed text-ink-700"
         >
           <p className="font-medium text-ink-900">行为与风险档的交叉</p>
-          <DeviationDetail item={match.behaviorCross} />
+          <p className="mt-1">{match.behaviorCross.headline}</p>
+          <p className="mt-1 text-ink-600">{match.behaviorCross.why}</p>
         </div>
       )}
 
       <ul className="space-y-1 text-xs leading-relaxed text-ink-500">
         <li>
-          组合档按各基金档位加权估算，未考虑持仓之间的相关性。
+          组合档按各基金档位加权估算，未考虑分散化——相关性低时，真实波动会低于这个加权值。
         </li>
         <li>
           权益敞口按基金类型估算，不是实测仓位；单只上限来自你问卷第 12 题的直接选择。
@@ -197,7 +172,7 @@ function ResultBody({ match, profile }: { match: StyleMatchResult; profile: Styl
   );
 }
 
-export function StyleMatchCard({ weights, profiles, meta, profile }: StyleMatchCardProps) {
+export function StyleMatchCard({ weights, profiles, profile }: StyleMatchCardProps) {
   // 档案只在挂载时读一次：组合页一次请求会重渲染多次，不必反复解析 localStorage
   const [stored] = useState<StyleProfile | null>(() => loadStyleProfile());
   const active = profile === undefined ? stored : profile;
@@ -205,9 +180,9 @@ export function StyleMatchCard({ weights, profiles, meta, profile }: StyleMatchC
   const match = useMemo(
     () =>
       active
-        ? matchPortfolioResponse(active, { weights, fund_profiles: profiles, meta })
+        ? matchPortfolioResponse(active, { weights, fund_profiles: profiles })
         : null,
-    [active, weights, profiles, meta],
+    [active, weights, profiles],
   );
 
   return (

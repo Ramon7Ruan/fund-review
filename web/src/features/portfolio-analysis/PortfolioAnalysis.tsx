@@ -284,7 +284,7 @@ export function PortfolioAnalysis({ data }: { data: PortfolioResponse }) {
           {/* v0.9：风格适配（PRD §7.2）——摘要区之后、收益拆解之前，
               先回答「合不合适」，再看「钱怎么赚的」。无档案时组件自身降级为引导卡，
               不影响本页其余分析。 */}
-          <StyleMatchCard weights={data.weights} profiles={data.fund_profiles} meta={data.meta} />
+          <StyleMatchCard weights={data.weights} profiles={data.fund_profiles} />
 
           {/* v0.8：穿透到个股的收益拆解与持仓明细。共用后端同一份穿透结果，
               拆解按贡献排、明细按权重排，不重复展示同一批数字。 */}

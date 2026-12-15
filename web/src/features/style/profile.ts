@@ -119,20 +119,6 @@ export function loadStyleProfile(): StyleProfile | null {
   }
 }
 
-/** 以作答日为起点满 12 个自然月，闰日落到次年 2 月的最后一天。 */
-export function profileAgeNotice(answeredAt: string, now = new Date()): string | null {
-  const answered = new Date(answeredAt);
-  const anniversary = new Date(answered);
-  const year = answered.getFullYear() + 1;
-  const month = answered.getMonth();
-  const lastDay = new Date(year, month + 1, 0).getDate();
-  anniversary.setFullYear(year, month, Math.min(answered.getDate(), lastDay));
-  if (!(now > anniversary)) return null;
-
-  const label = `${answered.getFullYear()}-${String(month + 1).padStart(2, "0")}`;
-  return `问卷是 ${label} 做的，情况有变化可以重测。`;
-}
-
 /**
  * 保存新档。旧档的档位与时间降级为 `previous`——这是「记录上次结果」，
  * 不是历史时间线：只留一格，再测一次就覆盖。
