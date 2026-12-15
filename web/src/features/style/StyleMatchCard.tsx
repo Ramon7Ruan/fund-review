@@ -128,9 +128,8 @@ function ResultBody({ match, profile }: { match: StyleMatchResult; profile: Styl
           {match.equity.unknownFunds.length > 0
             ? `；敞口未知、未计入合计的基金：${match.equity.unknownFunds
                 .map((fund) => `${fund.fund_code}（${pct(fund.weight)}）`)
-                .join("、")}。`
+                .join("、")}。空出来的部分是类型未知，不是「没有权益」。`
             : "；全部持仓都有可用的类型映射。"}
-          {"空出来的部分是类型未知，不是「没有权益」。"}
         </p>
       )}
 
