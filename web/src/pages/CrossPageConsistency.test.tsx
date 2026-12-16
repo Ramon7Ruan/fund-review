@@ -157,5 +157,8 @@ describe("首页与组合分析页数字一致", () => {
     expect(calls[0].weights).toEqual(calls[1].weights);
     expect(calls[0].include).toContain("anomalies");
     expect(calls[1].include).toContain("anomalies");
+    // 详细解读只在组合页请求；首页保持 30 秒速览，不新增抓取
+    expect(calls[0].include).not.toContain("style_detail");
+    expect(calls[1].include).toContain("style_detail");
   });
 });

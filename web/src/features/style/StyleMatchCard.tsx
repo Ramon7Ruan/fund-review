@@ -18,12 +18,19 @@
  * 没有档案时整张卡降级为引导卡，页面上其他分析照常渲染（PRD §6.3）。
  */
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
-import type { FundProfile, PortfolioResponse } from "../../core/api";
+import type {
+  FundDetail,
+  FundProfile,
+  IndustryContext,
+  PortfolioResponse,
+} from "../../core/api";
 
 import { ANIMALS, SPECTRUM, SPECTRUM_LEFT, SPECTRUM_RIGHT } from "./animals";
+import { diagnosePortfolio, type FundDiagnosis } from "./diagnose";
+import { FundDiagnosisSection } from "./FundDiagnosisSection";
 import {
   matchPortfolioResponse,
   tierAlias,
@@ -40,6 +47,10 @@ interface StyleMatchCardProps {
   profiles?: FundProfile[] | null;
   /** 组合响应的元数据提供基金名称，缺少名称时用代码标识。 */
   meta?: PortfolioResponse["meta"];
+  /** 逐只持仓摘要；只有请求 style_detail 时才有值，否则 null/undefined。 */
+  fundDetails?: FundDetail[] | null;
+  /** 行业指数行情对照事实；只有请求 style_detail 时才有值。 */
+  industryContext?: IndustryContext | null;
   /** 测试与复用入口：不传则读本地档案 */
   profile?: StyleProfile | null;
 }
@@ -198,7 +209,15 @@ function SpectrumCompare({
   );
 }
 
-function DeviationDetail({ item }: { item: Deviation }) {
+function DeviationDetail({
+  item,
+  funds,
+  onSelectFund,
+}: {
+  item: Deviation;
+  funds?: FundDiagnosis[];
+  onSelectFund?: (code: string) => void;
+}) {
   return (
     <>
       <p className="font-medium text-ink-900">{item.headline}</p>
@@ -210,14 +229,53 @@ function DeviationDetail({ item }: { item: Deviation }) {
           ))}
         </ul>
       )}
+      {onSelectFund && funds && funds.length > 0 && (
+        <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-500">
+          <span>查看基金解读：</span>
+          {funds.map((fund) => (
+            <button
+              key={fund.fund_code}
+              type="button"
+              data-testid={`style-deviation-fund-${fund.fund_code}`}
+              onClick={() => onSelectFund(fund.fund_code)}
+              className="underline underline-offset-2 hover:text-ink-900"
+            >
+              {fund.name ?? fund.fund_code}
+            </button>
+          ))}
+        </p>
+      )}
     </>
   );
 }
 
-function ResultBody({ match, profile }: { match: StyleMatchResult; profile: StyleProfile }) {
+function ResultBody({
+  match,
+  profile,
+  diagnoses,
+  hasDetails,
+  focusFund,
+  onSelectFund,
+  onFocusConsumed,
+}: {
+  match: StyleMatchResult;
+  profile: StyleProfile;
+  diagnoses: FundDiagnosis[];
+  hasDetails: boolean;
+  focusFund: string | null;
+  onSelectFund: (code: string) => void;
+  onFocusConsumed: () => void;
+}) {
   const unknownCount = 3 - match.judgedCount;
   const hasDeviations = match.deviations.length > 0;
   const ageNotice = profileAgeNotice(profile.answeredAt);
+  const deviating = diagnoses.filter((item) => item.isDeviating);
+  const topDrivers = deviating.slice(0, 2);
+
+  function relatedFunds(dimension: Deviation["dimension"]): FundDiagnosis[] {
+    const kind = dimension === "behavior" ? "risk" : dimension;
+    return diagnoses.filter((item) => item.deviations.some((dev) => dev.kind === kind));
+  }
 
   return (
     <>
@@ -233,6 +291,29 @@ function ResultBody({ match, profile }: { match: StyleMatchResult; profile: Styl
         {unknownCount > 0 && `，${unknownCount} 项无法判断`}
         {"。"}
       </p>
+
+      {hasDetails && topDrivers.length > 0 && (
+        <p
+          data-testid="style-top-driver"
+          className="flex flex-wrap items-baseline gap-x-1 type-caption leading-relaxed text-ink-700"
+        >
+          <span className="text-ink-500">主要偏离来源：</span>
+          {topDrivers.map((fund, index) => (
+            <span key={fund.fund_code}>
+              {index > 0 && "、"}
+              <button
+                type="button"
+                onClick={() => onSelectFund(fund.fund_code)}
+                className="underline underline-offset-2 hover:text-ink-900"
+              >
+                {fund.name?.trim() || fund.fund_code}（占 {pct(fund.weight)}，
+                {fund.deviations[0]?.label ?? "偏离"}）
+              </button>
+            </span>
+          ))}
+          {deviating.length > topDrivers.length && ` 等 ${deviating.length} 只`}
+        </p>
+      )}
 
       <ul className="space-y-2">
         {match.checks.map((check) => (
@@ -287,7 +368,11 @@ function ResultBody({ match, profile }: { match: StyleMatchResult; profile: Styl
                 key={item.dimension}
                 className="rounded-lg bg-ink-100/50 p-3 text-xs leading-relaxed text-ink-700"
               >
-                <DeviationDetail item={item} />
+                <DeviationDetail
+                  item={item}
+                  funds={hasDetails ? relatedFunds(item.dimension) : undefined}
+                  onSelectFund={hasDetails ? onSelectFund : undefined}
+                />
               </li>
             ))}
           </ul>
@@ -302,13 +387,25 @@ function ResultBody({ match, profile }: { match: StyleMatchResult; profile: Styl
         )}
       </div>
 
+      {hasDetails && (
+        <FundDiagnosisSection
+          diagnoses={diagnoses}
+          focusFund={focusFund}
+          onFocusConsumed={onFocusConsumed}
+        />
+      )}
+
       {match.behaviorCross && (
         <div
           data-testid="style-behavior-cross"
           className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-xs leading-relaxed text-ink-700"
         >
           <p className="font-medium text-ink-900">行为与风险档的交叉</p>
-          <DeviationDetail item={match.behaviorCross} />
+          <DeviationDetail
+            item={match.behaviorCross}
+            funds={hasDetails ? relatedFunds("behavior") : undefined}
+            onSelectFund={hasDetails ? onSelectFund : undefined}
+          />
         </div>
       )}
 
@@ -319,15 +416,28 @@ function ResultBody({ match, profile }: { match: StyleMatchResult; profile: Styl
         <li>
           权益敞口按基金类型估算，不是实测仓位；单只上限来自你问卷第 12 题的直接选择。
         </li>
+        {hasDetails && (
+          <li>
+            逐只基金解读中的持仓为最近一期披露的前十大；行业指数不是基金业绩基准，仅用于波动对照。
+          </li>
+        )}
         <li>这里只描述差异，不构成投资建议。</li>
       </ul>
     </>
   );
 }
 
-export function StyleMatchCard({ weights, profiles, meta, profile }: StyleMatchCardProps) {
+export function StyleMatchCard({
+  weights,
+  profiles,
+  meta,
+  fundDetails,
+  industryContext,
+  profile,
+}: StyleMatchCardProps) {
   // 档案只在挂载时读一次：组合页一次请求会重渲染多次，不必反复解析 localStorage
   const [stored] = useState<StyleProfile | null>(() => loadStyleProfile());
+  const [focusFund, setFocusFund] = useState<string | null>(null);
   const active = profile === undefined ? stored : profile;
 
   const match = useMemo(
@@ -337,6 +447,26 @@ export function StyleMatchCard({ weights, profiles, meta, profile }: StyleMatchC
         : null,
     [active, weights, profiles, meta],
   );
+
+  const diagnoses = useMemo(
+    () =>
+      active
+        ? diagnosePortfolio(active, {
+            weights,
+            fund_profiles: profiles,
+            meta,
+            fund_details: fundDetails,
+            industry_context: industryContext,
+          })
+        : [],
+    [active, weights, profiles, meta, fundDetails, industryContext],
+  );
+
+  const hasDetails = Boolean(
+    active && match && Array.isArray(fundDetails) && fundDetails.length > 0,
+  );
+  const handleSelectFund = useCallback((code: string) => setFocusFund(code), []);
+  const handleFocusConsumed = useCallback(() => setFocusFund(null), []);
 
   return (
     <section className="card space-y-3" aria-labelledby={CARD_ID}>
@@ -354,7 +484,15 @@ export function StyleMatchCard({ weights, profiles, meta, profile }: StyleMatchC
       </div>
 
       {active && match ? (
-        <ResultBody match={match} profile={active} />
+        <ResultBody
+          match={match}
+          profile={active}
+          diagnoses={diagnoses}
+          hasDetails={hasDetails}
+          focusFund={focusFund}
+          onSelectFund={handleSelectFund}
+          onFocusConsumed={handleFocusConsumed}
+        />
       ) : (
         <>
           <p className="text-sm leading-relaxed text-ink-700">

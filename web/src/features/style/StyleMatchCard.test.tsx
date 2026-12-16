@@ -8,11 +8,16 @@
  *   4. 敞口未知时的覆盖率文案：全知时不能出现「空出来的部分是类型未知」
  */
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import type { FundProfile } from "../../core/api";
+import type {
+  FundDetail,
+  FundProfile,
+  IndustryContext,
+  PortfolioResponse,
+} from "../../core/api";
 
 import { StyleMatchCard } from "./StyleMatchCard";
 import type { StyleProfile } from "./profile";
@@ -48,14 +53,82 @@ function profile(tier: Tier = "R2", overrides: Partial<StyleProfile> = {}): Styl
   };
 }
 
+function detail(
+  fund_code: string,
+  industries: { industry: string; weight: number }[] = [
+    { industry: "医药生物", weight: 0.3 },
+    { industry: "未映射", weight: 0.05 },
+  ],
+): FundDetail {
+  const mapped = industries.filter((item) => item.industry !== "未映射");
+  const mappedWeight = mapped.reduce((sum, item) => sum + item.weight, 0);
+  const total = industries.reduce((sum, item) => sum + item.weight, 0);
+  return {
+    fund_code,
+    holdings_status: "available",
+    holdings_note: null,
+    holdings: {
+      quarter: "2026Q3",
+      disclosure_scope: "top10",
+      source: "fake",
+      as_of: null,
+      top_holdings: industries.map((item, index) => ({
+        code: `60000${index}`,
+        name: `样本股票${index}`,
+        industry: item.industry,
+        weight_in_fund: item.weight,
+        weight_in_portfolio: item.weight * 0.25,
+      })),
+      industries: industries.map((item) => ({
+        industry: item.industry,
+        weight_in_fund: item.weight,
+      })),
+      total_weight: total,
+      mapped_weight: mappedWeight,
+      unmapped_weight: total - mappedWeight,
+    },
+  };
+}
+
+function context(items: { industry: string; volatility: number }[]): IndustryContext {
+  return {
+    window: { start: "2025-10-31", end: "2026-10-31" },
+    min_days: 200,
+    industries: items.map((item) => ({
+      industry: item.industry,
+      volatility: item.volatility,
+      max_drawdown: -0.2,
+      return_1y: 0.03,
+      return_3m: 0.01,
+      days: 240,
+      source: "fake",
+      as_of: null,
+    })),
+    missing: [],
+    notes: [],
+  };
+}
+
 function renderCard(
   weights: Record<string, number>,
   profiles: FundProfile[],
   style: StyleProfile | null,
+  extras: {
+    meta?: PortfolioResponse["meta"];
+    fundDetails?: FundDetail[] | null;
+    industryContext?: IndustryContext | null;
+  } = {},
 ) {
   return render(
     <MemoryRouter>
-      <StyleMatchCard weights={weights} profiles={profiles} profile={style} />
+      <StyleMatchCard
+        weights={weights}
+        profiles={profiles}
+        profile={style}
+        meta={extras.meta}
+        fundDetails={extras.fundDetails}
+        industryContext={extras.industryContext}
+      />
     </MemoryRouter>,
   );
 }
@@ -72,7 +145,7 @@ describe("风格适配卡", () => {
   });
 
   it("有档案时显示「3 项中 N 项通过」、三项状态与偏离条目", () => {
-    // R2（权益 20–40%、单基上限 30%）× 全仓 110022（狼档、权益 90%）→ 三项都偏
+    // R2（权益 20–40%、单基上限 30%）× 全仓 110022（狼、权益 90%）→ 三项都偏
     renderCard({ "110022": 1 }, [fund()], profile("R2"));
 
     expect(screen.getByTestId("style-match-count")).toHaveTextContent("3 项中 0 项通过");
@@ -132,13 +205,13 @@ describe("风格适配卡", () => {
   });
 
   it("显眼位置并列展示「你的风格」与「持仓风格」，并给出档位关系", () => {
-    // 档案 R2（大象）× 全仓 110022（狼档）→ 持仓高出 2 档
+    // 档案 R2（大象）× 全仓 110022（狼）→ 持仓高出 2 档
     renderCard({ "110022": 1 }, [fund()], profile("R2"));
 
     expect(screen.getByText("你的风格")).toBeVisible();
     expect(screen.getByText("持仓风格")).toBeVisible();
     expect(screen.getByTestId("style-mine")).toHaveTextContent("大象");
-    expect(screen.getByTestId("style-holding")).toHaveTextContent("狼档");
+    expect(screen.getByTestId("style-holding")).toHaveTextContent("狼");
     expect(screen.getByTestId("style-verdict")).toHaveTextContent("偏高");
     expect(screen.getByText("比你的风格高 2 档")).toBeVisible();
     // 同一把尺子：两行光谱各自标出「你的风格」与「持仓风格」
@@ -150,7 +223,7 @@ describe("风格适配卡", () => {
   });
 
   it("持仓由多档基金组成时写出构成，并给出同档结论", () => {
-    // 0.6×狮子(5) + 0.4×企鹅(1) = 3.4 → 加权 3（猫档），与档案 R3 同档
+    // 0.6×狮子(5) + 0.4×企鹅(1) = 3.4 → 加权 3（猫），与档案 R3 同档
     renderCard(
       { "110022": 0.6, "003095": 0.4 },
       [
@@ -160,10 +233,10 @@ describe("风格适配卡", () => {
       profile("R3"),
     );
 
-    expect(screen.getByTestId("style-holding")).toHaveTextContent("猫档");
+    expect(screen.getByTestId("style-holding")).toHaveTextContent("猫");
     expect(screen.getByTestId("style-verdict")).toHaveTextContent("相符");
     expect(screen.getByText("与你的风格同档")).toBeVisible();
-    expect(screen.getByText("持仓构成：狮子档 60% · 企鹅档 40%")).toBeVisible();
+    expect(screen.getByText("持仓构成：狮子 60% · 企鹅 40%")).toBeVisible();
   });
 
   it("画像缺失时持仓风格与结论都显示「无法判断」，不编一个档位", () => {
@@ -172,5 +245,115 @@ describe("风格适配卡", () => {
     expect(screen.getByTestId("style-holding")).toHaveTextContent("无法判断");
     expect(screen.getByTestId("style-verdict")).toHaveTextContent("无法判断");
     expect(screen.queryByText("▲ 持仓风格")).toBeNull();
+  });
+
+  it("有详细数据时渲染逐只基金解读：偏离展开、相符折叠，顶部给主要来源", async () => {
+    renderCard(
+      { A: 0.25, B: 0.25 },
+      [
+        fund({
+          fund_code: "A",
+          risk_level: 5,
+          risk_basis: { vol: 0.3574, max_drawdown: -0.2255, days: 242 },
+          equity_exposure: 0.75,
+        }),
+        fund({
+          fund_code: "B",
+          risk_level: 2,
+          risk_basis: { vol: 0.06, max_drawdown: -0.08, days: 242 },
+          equity_exposure: 0.3,
+        }),
+      ],
+      profile("R2"),
+      {
+        meta: { A: { name: "样本权益基金" }, B: { name: "样本债基" } },
+        fundDetails: [
+          detail("A"),
+          detail("B", [{ industry: "银行", weight: 0.2 }]),
+        ],
+        industryContext: context([{ industry: "医药生物", volatility: 0.3 }]),
+      },
+    );
+
+    const section = screen.getByTestId("style-fund-section");
+    expect(section).toBeVisible();
+    expect(screen.getByTestId("style-top-driver")).toHaveTextContent(
+      /主要偏离来源：.*样本权益基金（占 25\.00%，风险偏高）/,
+    );
+
+    // 偏离基金 A 默认展开，相符基金 B 默认折叠
+    expect(screen.getByTestId("style-fund-panel-A")).toBeVisible();
+    expect(screen.getByTestId("style-fund-panel-A")).toHaveTextContent("重仓在哪里");
+    expect(screen.getByTestId("style-fund-panel-A")).toHaveTextContent("医药生物");
+    expect(screen.getByTestId("style-fund-panel-A")).toHaveTextContent(
+      "行业指数近一年波动与这只基金接近",
+    );
+    expect(screen.queryByTestId("style-fund-panel-B")).toBeNull();
+    // 详情区在偏离清单之后
+    const deviationHeading = screen.getByRole("heading", { name: "偏离清单" });
+    const sectionHeading = screen.getByRole("heading", { name: "逐只基金解读" });
+    expect(
+      (deviationHeading.compareDocumentPosition(sectionHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING) !==
+        0,
+    ).toBe(true);
+
+    // 手动展开相符基金：显示中性正面 summary，不显示行业对照
+    fireEvent.click(screen.getByTestId("style-fund-toggle-B"));
+    const panelB = screen.getByTestId("style-fund-panel-B");
+    expect(panelB).toHaveTextContent("风险档与你的风格一致（大象）");
+    expect(panelB).toHaveTextContent("行业行情对照只对偏离基金展开");
+    expect(panelB).not.toHaveTextContent("行业本身在波动吗");
+
+    // 收起 A 后，从偏离清单里的基金按钮可以重新展开并定位
+    fireEvent.click(screen.getByTestId("style-fund-toggle-A"));
+    expect(screen.queryByTestId("style-fund-panel-A")).toBeNull();
+    fireEvent.click(screen.getAllByTestId("style-deviation-fund-A")[0]);
+    expect(await screen.findByTestId("style-fund-panel-A")).toBeVisible();
+  });
+
+  it("没有 fund_details（旧后端）时不渲染详细解读区和顶部来源", () => {
+    renderCard(
+      { A: 0.25 },
+      [fund({ fund_code: "A", risk_level: 5, equity_exposure: 0.75 })],
+      profile("R2"),
+      { meta: { A: { name: "样本权益基金" } } },
+    );
+
+    expect(screen.queryByTestId("style-fund-section")).toBeNull();
+    expect(screen.queryByTestId("style-top-driver")).toBeNull();
+  });
+
+  it("偏离基金超过 3 只时先展开前 3 只，支持全部展开与全部收起", () => {
+    const codes = ["A", "B", "C", "D"];
+    renderCard(
+      Object.fromEntries(codes.map((code) => [code, 0.2])),
+      codes.map((code) =>
+        fund({
+          fund_code: code,
+          risk_level: 5,
+          risk_basis: { vol: 0.3574, max_drawdown: -0.2255, days: 242 },
+          equity_exposure: 0.8,
+        }),
+      ),
+      profile("R2"),
+      {
+        fundDetails: codes.map((code) => detail(code)),
+        industryContext: context([{ industry: "医药生物", volatility: 0.3 }]),
+      },
+    );
+
+    for (const code of ["A", "B", "C"]) {
+      expect(screen.getByTestId(`style-fund-panel-${code}`)).toBeVisible();
+    }
+    expect(screen.queryByTestId("style-fund-panel-D")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("style-fund-toggle-all"));
+    expect(screen.getByTestId("style-fund-panel-D")).toBeVisible();
+    expect(screen.getByTestId("style-fund-toggle-all")).toHaveTextContent("全部收起");
+
+    fireEvent.click(screen.getByTestId("style-fund-toggle-all"));
+    expect(screen.queryByTestId("style-fund-panel-A")).toBeNull();
+    expect(screen.getByTestId("style-fund-toggle-all")).toHaveTextContent("全部展开");
   });
 });

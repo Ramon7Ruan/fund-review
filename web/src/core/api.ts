@@ -100,7 +100,14 @@ export interface PortfolioRequest {
   amounts?: Record<string, number>;
   cash?: number;
   include?: Array<
-    "returns" | "curve" | "exposure" | "anomalies" | "attribution" | "holdings_detail" | "momentum"
+    | "returns"
+    | "curve"
+    | "exposure"
+    | "anomalies"
+    | "attribution"
+    | "holdings_detail"
+    | "momentum"
+    | "style_detail"
   >;
 }
 
@@ -266,6 +273,70 @@ export interface FundProfile {
   holding_concentration_band: "low" | "mid" | "high" | null;
 }
 
+export interface HoldingConcentration {
+  top10_weight: number;
+  top3_industry_share: number | null;
+}
+
+/** 单只基金前十大披露中的一只个股（v0.10）。weight_in_portfolio 是静态折算。 */
+export interface FundHolding {
+  code: string;
+  name: string;
+  industry: string;
+  weight_in_fund: number;
+  weight_in_portfolio: number;
+}
+
+export interface FundHoldingIndustry {
+  industry: string;
+  weight_in_fund: number;
+}
+
+export interface FundHoldingDetail {
+  quarter: string | null;
+  disclosure_scope: "top10";
+  source: string | null;
+  as_of: string | null;
+  top_holdings: FundHolding[];
+  industries: FundHoldingIndustry[];
+  total_weight: number;
+  mapped_weight: number;
+  unmapped_weight: number;
+}
+
+/** 逐只基金披露持仓摘要（v0.10，include 含 style_detail 时返回）。 */
+export interface FundDetail {
+  fund_code: string;
+  holdings_status: "available" | "no_disclosure" | "unavailable";
+  holdings_note: string | null;
+  holdings: FundHoldingDetail | null;
+}
+
+export interface IndustryContextItem {
+  industry: string;
+  volatility: number | null;
+  max_drawdown: number | null;
+  return_1y: number | null;
+  return_3m: number | null;
+  days: number;
+  source: string | null;
+  as_of: string | null;
+}
+
+export interface IndustryContextMissing {
+  industry: string;
+  reason: string;
+}
+
+/** 行业指数行情对照事实（v0.10）。 */
+export interface IndustryContext {
+  window: { start: string; end: string };
+  min_days: number;
+  industries: IndustryContextItem[];
+  missing: IndustryContextMissing[];
+  notes: string[];
+}
+
 export interface PortfolioResponse {
   month: string;
   status: string;
@@ -287,6 +358,10 @@ export interface PortfolioResponse {
   momentum: PortfolioMomentum | null;
   /** 每只基金一份风格画像。**始终返回**，不受 include 影响。 */
   fund_profiles: FundProfile[];
+  /** 逐只持仓摘要；只有 include 含 style_detail 时返回，否则 null。 */
+  fund_details?: FundDetail[] | null;
+  /** 行业行情对照；只有 include 含 style_detail 时返回，否则 null。 */
+  industry_context?: IndustryContext | null;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

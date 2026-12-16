@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type PortfolioResponse } from "../core/api";
+import { STORAGE_KEY as STYLE_STORAGE_KEY } from "../features/style/profile";
 
 // echarts 在 jsdom 里没有 canvas，按 monthly-review 的测试做法打桩
 vi.mock("echarts", () => ({
@@ -402,12 +403,117 @@ describe("组合分析结果区", () => {
     fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
 
     const badge = await screen.findByTestId("fund-badge-110022");
-    expect(badge).toHaveTextContent("狼档");
+    expect(badge).toHaveTextContent("狼");
     expect(badge).toHaveTextContent("按类型估算");
-    expect(screen.getByTestId("fund-badge-003095")).toHaveTextContent("狮子档");
+    expect(screen.getByTestId("fund-badge-003095")).toHaveTextContent("狮子");
     // 519674 没有画像（不在 fund_profiles 里）→ 不出徽章，但代码照常显示
     expect(screen.queryByTestId("fund-badge-519674")).toBeNull();
     // 页面别处（分项贡献、暴露表）也出现该代码，所以按数量断言而不是取唯一元素
     expect(screen.getAllByText("519674").length).toBeGreaterThan(0);
+  });
+
+  it("fund_details 与 industry_context 传入风格适配卡：显示逐只解读与重仓透视", async () => {
+    localStorage.setItem(
+      STYLE_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        answers: {},
+        scores: { capacity: 0, willingness: 0, behavior: null },
+        capacityTier: "R1",
+        willingnessTier: "R1",
+        tier: "R1",
+        tension: null,
+        constraints: { equityRange: [0, 20], maxDrawdown: 3, singleFundCap: 20 },
+        behaviorLabel: null,
+        answeredAt: "2026-12-01T10:00:00.000Z",
+        previous: null,
+      }),
+    );
+    const withDetails: PortfolioResponse = {
+      ...SNAPSHOT,
+      meta: {
+        ...SNAPSHOT.meta,
+        "110022": { name: "样本权益基金" },
+      },
+      fund_profiles: [
+        {
+          fund_code: "110022",
+          risk_level: 4,
+          risk_basis: { vol: 0.1618, max_drawdown: -0.2731, days: 242 },
+          equity_exposure: 0.9,
+          equity_source: "type_estimate",
+          holding_concentration: { top10_weight: 0.72, top3_industry_share: 0.5 },
+          holding_concentration_band: "high",
+        },
+      ],
+      fund_details: [
+        {
+          fund_code: "110022",
+          holdings_status: "available",
+          holdings_note: null,
+          holdings: {
+            quarter: "2026Q3",
+            disclosure_scope: "top10",
+            source: "fake",
+            as_of: null,
+            top_holdings: [
+              {
+                code: "600519",
+                name: "贵州茅台",
+                industry: "食品饮料",
+                weight_in_fund: 0.1,
+                weight_in_portfolio: 0.04,
+              },
+            ],
+            industries: [{ industry: "食品饮料", weight_in_fund: 0.1 }],
+            total_weight: 0.1,
+            mapped_weight: 0.1,
+            unmapped_weight: 0,
+          },
+        },
+        {
+          fund_code: "003095",
+          holdings_status: "no_disclosure",
+          holdings_note: null,
+          holdings: null,
+        },
+        {
+          fund_code: "519674",
+          holdings_status: "unavailable",
+          holdings_note: "抓取失败",
+          holdings: null,
+        },
+      ],
+      industry_context: {
+        window: { start: "2025-10-31", end: "2026-10-31" },
+        min_days: 200,
+        industries: [
+          {
+            industry: "食品饮料",
+            volatility: 0.12,
+            max_drawdown: -0.1,
+            return_1y: 0.02,
+            return_3m: 0.01,
+            days: 240,
+            source: "fake",
+            as_of: null,
+          },
+        ],
+        missing: [],
+        notes: [],
+      },
+    };
+    vi.spyOn(api, "portfolio").mockResolvedValue(withDetails);
+    renderPortfolio();
+    fillPortfolio();
+    fireEvent.click(screen.getByRole("button", { name: "确认组合配置" }));
+
+    expect(await screen.findByTestId("style-fund-section")).toBeVisible();
+    expect(screen.getByTestId("style-top-driver")).toHaveTextContent("样本权益基金");
+    const panel = screen.getByTestId("style-fund-panel-110022");
+    expect(panel).toHaveTextContent("为什么与你的风格不匹配");
+    expect(panel).toHaveTextContent("贵州茅台");
+    expect(panel).toHaveTextContent("食品饮料");
+    localStorage.removeItem(STYLE_STORAGE_KEY);
   });
 });

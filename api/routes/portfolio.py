@@ -21,11 +21,14 @@ from data_pipeline.sources.akshare_source import SourceUnavailable
 from engine.codes import normalize_security_code
 from engine.portfolio import (
     build_attribution,
+    build_fund_details,
     build_holdings_detail,
     compute_portfolio_exposure,
     penetrate_portfolio,
 )
 from engine.portfolio.fund_profile import build_fund_profile
+from engine.portfolio.fund_profile import window_bounds as risk_window_bounds
+from engine.portfolio.industry_context import build_industry_context, select_industries
 from engine.portfolio.momentum import compute_momentum
 from engine.returns import compute_portfolio_curve, compute_portfolio_return
 from engine.screening import detect_anomalies
@@ -514,6 +517,7 @@ def portfolio_review(
         or "anomalies" in include
         or "attribution" in include
         or "holdings_detail" in include
+        or "style_detail" in include
     )
     # 暴露、异动、拆解、明细都要持仓与行业映射：抓一次共用，不各抓一遍
     if need_holdings:
@@ -583,6 +587,54 @@ def portfolio_review(
         codes, payload.month, index_map, holdings_map, service, errors
     )
 
+    # v0.10：逐只持仓摘要与行业行情只在显式请求 style_detail 时返回，旧响应不变。
+    fund_details: list[dict[str, Any]] | None = None
+    industry_context: dict[str, Any] | None = None
+    if "style_detail" in include:
+        holdings_meta = meta.get("holdings") if isinstance(meta.get("holdings"), dict) else {}
+        fund_details = build_fund_details(codes, weights, holdings_map, holdings_meta)
+        selected, omitted = select_industries(fund_details, weights)
+        start, end = risk_window_bounds(payload.month)
+        bars: dict[str, list[dict]] = {}
+        sources: dict[str, str] = {}
+        missing_reasons: dict[str, str] = {}
+        as_of = None
+        if selected:
+            try:
+                bars, bars_meta = service.get_industry_bars(selected, start, end)
+                sources = {
+                    name: source
+                    for name, source in (bars_meta.get("sources") or {}).items()
+                    if isinstance(source, str)
+                }
+                as_of = bars_meta.get("as_of")
+                raw_missing = bars_meta.get("missing") or []
+                errors.extend(raw_missing)
+                for message in raw_missing:
+                    text = str(message)
+                    name, _, reason = text.partition("：")
+                    if name in selected:
+                        missing_reasons[name] = reason or text
+                meta["industry_context"] = {
+                    "window": {"start": start, "end": end},
+                    "requested": len(selected),
+                    "available": len(bars),
+                    "source": bars_meta.get("source"),
+                }
+            except SourceUnavailable as exc:
+                errors.append(f"行业日线不可用，行业行情对照不可算：{exc}")
+                missing_reasons = {name: "行业日线不可用" for name in selected}
+        industry_context = build_industry_context(
+            bars,
+            selected,
+            start,
+            end,
+            sources=sources,
+            as_of=as_of if isinstance(as_of, str) else None,
+            missing_reasons=missing_reasons,
+            omitted=omitted,
+        )
+
     notes.append(
         f"串行抓取完成 {fetch_meta['completed']}/{fetch_meta['requested']}，"
         f"失败 {fetch_meta['failed']}"
@@ -616,6 +668,8 @@ def portfolio_review(
         holdings_detail=holdings_detail,
         momentum=momentum,
         fund_profiles=fund_profiles,
+        fund_details=fund_details,
+        industry_context=industry_context,
     )
 
 

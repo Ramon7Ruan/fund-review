@@ -168,7 +168,7 @@ describe("基金画像徽章", () => {
 
   it("徽章写明档位、权益与集中度，并注明权益按类型估算", () => {
     const badge = describeFundProfile(profile);
-    expect(badge.text).toBe("狼档 · 权益约 80%（按类型估算） · 持仓集中度中");
+    expect(badge.text).toBe("狼 · 权益约 80%（按类型估算） · 持仓集中度中");
     expect(badge.text).toContain("按类型估算");
     expect(badge.title).toContain("年化波动 16.28%");
     expect(badge.title).toContain("按基金类型估算");

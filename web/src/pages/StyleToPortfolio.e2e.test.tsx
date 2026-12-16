@@ -50,6 +50,50 @@ const RESPONSE: PortfolioResponse = {
       holding_concentration_band: "mid",
     },
   ],
+  fund_details: [
+    {
+      fund_code: "110022",
+      holdings_status: "available",
+      holdings_note: null,
+      holdings: {
+        quarter: "2026Q3",
+        disclosure_scope: "top10",
+        source: "fake",
+        as_of: null,
+        top_holdings: [
+          {
+            code: "600519",
+            name: "贵州茅台",
+            industry: "食品饮料",
+            weight_in_fund: 0.1,
+            weight_in_portfolio: 0.1,
+          },
+        ],
+        industries: [{ industry: "食品饮料", weight_in_fund: 0.1 }],
+        total_weight: 0.1,
+        mapped_weight: 0.1,
+        unmapped_weight: 0,
+      },
+    },
+  ],
+  industry_context: {
+    window: { start: "2025-11-30", end: "2026-11-30" },
+    min_days: 200,
+    industries: [
+      {
+        industry: "食品饮料",
+        volatility: 0.12,
+        max_drawdown: -0.1,
+        return_1y: 0.02,
+        return_3m: 0.01,
+        days: 240,
+        source: "fake",
+        as_of: null,
+      },
+    ],
+    missing: [],
+    notes: ["行业指数不是基金业绩基准。"],
+  },
 };
 
 function answerAllQuestions() {
@@ -103,6 +147,12 @@ describe("v0.9 M6 端到端", () => {
     expect(await screen.findByRole("heading", { name: "风格适配" })).toBeVisible();
     expect(screen.queryByRole("link", { name: "开始风格问卷" })).not.toBeInTheDocument();
     expect(screen.getAllByText(/组合比你/)[0]).toBeVisible();
+    // v0.10：详细解读随 style_detail 返回，偏离基金默认展开到重仓与行业对照
+    expect(screen.getByTestId("style-fund-section")).toBeVisible();
+    const panel = screen.getByTestId("style-fund-panel-110022");
+    expect(panel).toHaveTextContent("为什么与你的风格不匹配");
+    expect(panel).toHaveTextContent("贵州茅台");
+    expect(panel).toHaveTextContent("行业本身在波动吗");
     portfolio.unmount();
 
     // 刷新等价于重新挂载：档案应从 localStorage 读回，不是空态引导

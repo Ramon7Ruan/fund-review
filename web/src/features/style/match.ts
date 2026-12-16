@@ -150,10 +150,14 @@ const pctText = (ratio: number, digits = 0): string => `${(ratio * 100).toFixed(
 const pointsText = (gap: number): string =>
   gap < 0.01 ? "不足 0.01 个百分点" : `${gap.toFixed(2)} 个百分点`;
 
-/** 档位 1–5 → 「狼档」。基金只说档位别名，不说「这只基金是狼的性格」（PRD §3.1.1）。 */
+/**
+ * 档位 1–5 → 「狼」。
+ * 界面只说动物名，不在后面加「档」；「档」只作为差值量词（如「高 2 档」）。
+ * 不说「这只基金是狼的性格」（PRD §3.1.1），那只描述人。
+ */
 export function tierAlias(level: number | null): string {
   if (level === null || level < 1 || level > 5) return "档位待定";
-  return `${ANIMALS[TIERS[level - 1]].name}档`;
+  return ANIMALS[TIERS[level - 1]].name;
 }
 
 /**
@@ -228,8 +232,8 @@ function riskCheck(holdings: HoldingInput[], profile: StyleProfile): RiskCheck {
       knownWeight,
       message:
         distance === 0
-          ? `组合加权档与你的档位相同（${tierAlias(portfolioTier)}）。`
-          : `组合加权档比你的档位${gap > 0 ? "高" : "低"} ${distance} 档，在 1 档容差内。`,
+          ? `组合风格与你的相同（${tierAlias(portfolioTier)}）。`
+          : `组合风格比你的${gap > 0 ? "高" : "低"} ${distance} 档，在 1 档容差内。`,
     };
   }
 
@@ -242,8 +246,8 @@ function riskCheck(holdings: HoldingInput[], profile: StyleProfile): RiskCheck {
     knownWeight,
     message:
       gap > 0
-        ? `组合比你敢扛 ${distance} 档：加权 ${tierAlias(portfolioTier)}，你的档案是 ${tierAlias(profileTier)}。`
-        : `组合比你更保守 ${distance} 档：加权 ${tierAlias(portfolioTier)}，你的档案是 ${tierAlias(profileTier)}。`,
+        ? `组合比你敢扛 ${distance} 档：组合风格是${tierAlias(portfolioTier)}，你的风格是${tierAlias(profileTier)}。`
+        : `组合比你更保守 ${distance} 档：组合风格是${tierAlias(portfolioTier)}，你的风格是${tierAlias(profileTier)}。`,
   };
 }
 
@@ -380,7 +384,7 @@ function riskDeviation(check: RiskCheck, holdings: HoldingInput[]): Deviation | 
     .slice(0, 2)
     .map(({ item, gap }) => {
       const parts = [
-        `${holdingLabel(item)} 占 ${pctText(item.weight, 2)}，${tierAlias(item.risk_level)}，风险比你的${tierAlias(profileTier)}${over ? "高" : "低"} ${Math.abs(gap)} 档`,
+        `${holdingLabel(item)} 占 ${pctText(item.weight, 2)}，风格是${tierAlias(item.risk_level)}，风险比你的风格（${tierAlias(profileTier)}）${over ? "高" : "低"} ${Math.abs(gap)} 档`,
       ];
       const vol = item.basis?.vol;
       const drawdown = item.basis?.max_drawdown;
@@ -464,7 +468,7 @@ function behaviorDeviation(
   return {
     dimension: "behavior",
     direction: "over",
-    headline: `你在问卷中选择了「${label}」。组合加权${tierAlias(check.portfolioTier)}，比你的${tierAlias(check.profileTier)}高 ${check.gap} 档。`,
+    headline: `你在问卷中选择了「${label}」。组合风格是${tierAlias(check.portfolioTier)}，比你的风格（${tierAlias(check.profileTier)}）高 ${check.gap} 档。`,
     drivers: riskItems.drivers,
     why: "出现较大波动时，这类持仓的净值变化可能更容易触发你在问卷中提到的减仓或离场倾向。",
   };
@@ -521,7 +525,7 @@ export interface FundBadgeText {
   /** 「按类型估算」或 null（权益未知时没有可估算的数） */
   equityNote: string | null;
   concentration: string;
-  /** 一行版本：狼档 · 权益约 80%（按类型估算） · 持仓集中度中 */
+  /** 一行版本：狼 · 权益约 80%（按类型估算） · 持仓集中度中 */
   text: string;
   /** 悬停展开的计算依据 */
   title: string;
@@ -534,7 +538,7 @@ const CONCENTRATION_WORDS: Record<"low" | "mid" | "high", string> = {
 };
 
 /**
- * 徽章文案（PRD §5.3）：`狼档 · 权益约 80% · 持仓集中度中`。
+ * 徽章文案（PRD §5.3）：`狼 · 权益约 80% · 持仓集中度中`。
  * 权益数字必须点明「按类型估算」——它不是实测仓位，只有前十大披露。
  * 三种 null 各说各的，不能都写成 0 或「低」。
  */

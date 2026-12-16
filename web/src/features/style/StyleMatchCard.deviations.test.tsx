@@ -70,7 +70,7 @@ describe("风格适配卡的偏离清单", () => {
     const [risk, equity, concentration, behavior] = screen.getAllByRole("list", {
       name: "影响这项偏离的基金",
     }).map((list) => within(list).getAllByRole("listitem").map((item) => item.textContent));
-    expect(risk[0]).toMatch(/样本权益基金（002910）.*狮子档.*大象档高 3 档.*年化波动 35.74%.*最大回撤 -22.55%.*拉高/);
+    expect(risk[0]).toMatch(/样本权益基金（002910）.*风格是狮子.*你的风格（大象）高 3 档.*年化波动 35.74%.*最大回撤 -22.55%.*拉高/);
     expect(equity[0]).toMatch(/样本权益基金（002910）.*按类型估算.*高 35.00 个百分点.*抬高/);
     expect(concentration[0]).toMatch(/样本权益基金（002910）.*超出上限 15.00 个百分点.*组合收益/);
     expect(concentration[1]).toMatch(/000015.*超出上限 5.00 个百分点/);

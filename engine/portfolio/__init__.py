@@ -5,6 +5,7 @@
 
 from engine.portfolio.attribution import build_attribution, build_holdings_detail
 from engine.portfolio.exposure import compute_portfolio_exposure
+from engine.portfolio.fund_detail import build_fund_details
 from engine.portfolio.penetration import (
     FundSource,
     PenetratedPortfolio,
@@ -27,6 +28,7 @@ __all__ = [
     "PenetratedPosition",
     "PortfolioExposure",
     "build_attribution",
+    "build_fund_details",
     "build_holdings_detail",
     "compute_portfolio_exposure",
     "penetrate_portfolio",

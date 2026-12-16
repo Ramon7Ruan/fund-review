@@ -27,7 +27,8 @@ class PortfolioRequest(BaseModel):
         default_factory=lambda: ["returns"],
         description=(
             "按需返回的内容：returns / curve / exposure / anomalies / "
-            "attribution / holdings_detail / momentum（白名单见 normalized_include）"
+            "attribution / holdings_detail / momentum / style_detail"
+            "（白名单见 normalized_include）"
         ),
     )
 
@@ -90,6 +91,7 @@ class PortfolioRequest(BaseModel):
             "attribution",
             "holdings_detail",
             "momentum",
+            "style_detail",
         }
         include = self.include or ["returns"]
         unknown = [item for item in include if item not in allowed]
@@ -127,6 +129,11 @@ class PortfolioResponse(BaseModel):
     # 每只基金一份风格画像（风险档 / 权益敞口 / 持仓集中度）。
     # **始终返回**，不受 include 影响：风控适配卡不能因为用户没勾 exposure 就拿不到。
     fund_profiles: list[dict[str, Any]] = Field(default_factory=list)
+    # ---------- v0.10 风格适配解读 ----------
+    # 逐只基金的披露持仓摘要与行业行情事实。只有 include 含 style_detail 时返回，
+    # 未请求保持 None，不影响旧调用方。
+    fund_details: list[dict[str, Any]] | None = None
+    industry_context: dict[str, Any] | None = None
 
 
 class PluginResultPayload(BaseModel):

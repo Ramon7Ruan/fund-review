@@ -108,7 +108,7 @@ describe("组合行业暴露面板", () => {
     const { rerender } = render(<ExposurePanel exposure={EXPOSURE} profiles={profiles} />);
 
     const badge = screen.getByTestId("fund-badge-110022");
-    expect(badge).toHaveTextContent("狼档");
+    expect(badge).toHaveTextContent("狼");
     expect(badge).toHaveTextContent("按类型估算");
     // 没有画像的基金不出徽章（不是出空徽章）
     expect(screen.queryByTestId("fund-badge-003095")).toBeNull();
